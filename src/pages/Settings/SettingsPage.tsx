@@ -267,7 +267,7 @@ function Storage() {
     <>
       <Card>
         <div className="flex flex-wrap items-center gap-8 p-6">
-          <StorageRing size={150} stroke={16} />
+          <StorageRing segments={STORAGE.breakdown} total={STORAGE.total} size={150} stroke={16} />
           <div className="min-w-[240px] flex-1">
             <p className="text-[26px] leading-tight font-semibold text-ink">{formatBytes(STORAGE.used)} <span className="text-[15px] font-normal text-ink-2">of {formatBytes(STORAGE.total)}</span></p>
             <p className="mt-1 text-[13px] text-ink-2">{formatBytes(STORAGE.total - STORAGE.used)} remaining · {Math.round(used * 100)}% used</p>

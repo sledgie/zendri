@@ -204,12 +204,12 @@ server.listen(PORT, () => {
   console.log(`HOMEROOM agent on http://localhost:${PORT}, storing files in ${ROOT}`);
 });
 
-// Exit when the agent's own code changes; run.cmd restarts it with the new code.
+// Exit when the agent's code or .env changes; run.cmd restarts it with the new code/settings.
 // (Not `node --watch`: that waits for a file change after a crash instead of exiting.)
 const here = path.dirname(fileURLToPath(import.meta.url));
 let reloadTimer: NodeJS.Timeout | undefined;
 watch(here, (_event, file) => {
-  if (!file || !/\.ts$/.test(file)) return;
+  if (!file || !/(\.ts|^\.env)$/.test(file)) return; // code or settings changed
   clearTimeout(reloadTimer);
   reloadTimer = setTimeout(() => {
     console.log(`${file} changed, restarting…`);
