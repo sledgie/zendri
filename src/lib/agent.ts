@@ -42,3 +42,41 @@ export function getStorage(accessToken: string) {
 export function ensureFamilyFolder(accessToken: string) {
   return call<{ folder: string; created: boolean }>("/family/ensure", accessToken, { method: "POST" });
 }
+
+/**
+ * Upload one file into `parentId` (null = top of My Files). Reports progress 0–1 and can be
+ * cancelled with `signal`. Resolves to the new `files` row (the name may get " (2)" added).
+ */
+export function uploadFile(
+  accessToken: string,
+  file: File,
+  parentId: string | null,
+  onProgress: (fraction: number) => void,
+  signal?: AbortSignal
+): Promise<DbFile> {
+  return new Promise((resolve, reject) => {
+    if (!AGENT_URL) return reject(new Error("VITE_HOMEROOM_AGENT_URL is not set"));
+    const q = new URLSearchParams({ name: file.name });
+    if (parentId) q.set("parentId", parentId);
+    // XMLHttpRequest rather than fetch: it reports upload progress.
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", `${AGENT_URL}/files?${q}`);
+    xhr.setRequestHeader("Authorization", `Bearer ${accessToken}`);
+    xhr.setRequestHeader("Content-Type", "application/octet-stream");
+    xhr.upload.onprogress = (e) => e.lengthComputable && onProgress(e.loaded / e.total);
+    xhr.onload = () => {
+      let body: { error?: string } = {};
+      try {
+        body = JSON.parse(xhr.responseText);
+      } catch {
+        /* not JSON */
+      }
+      if (xhr.status >= 200 && xhr.status < 300) resolve(body as DbFile);
+      else reject(new Error(body.error ?? `Upload failed (${xhr.status})`));
+    };
+    xhr.onerror = () => reject(new Error("Couldn't reach the home drive"));
+    xhr.onabort = () => reject(new DOMException("Upload cancelled", "AbortError"));
+    signal?.addEventListener("abort", () => xhr.abort(), { once: true });
+    xhr.send(file);
+  });
+}

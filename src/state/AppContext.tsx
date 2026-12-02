@@ -26,7 +26,7 @@ export type DialogState =
   | { type: "move"; ids: string[] }
   | { type: "delete"; ids: string[] }
   | { type: "properties"; id: string }
-  | { type: "upload"; initial?: { name: string; size: number }[] }
+  | { type: "upload"; initial?: File[] }
   | { type: "preview"; id: string }
   | {
       type: "confirm";
@@ -119,7 +119,8 @@ interface Ctx {
   toggleStar: (id: string) => void;
   setShares: (id: string, shares: Share[], link?: FileLink | null) => void;
   updateLink: (id: string, patch: Partial<FileLink> | null) => void;
-  uploadFiles: (entries: { name: string; size: number }[], parentId?: string | null) => void;
+  /** Add files the server just created (e.g. after an upload) to the list. */
+  addFiles: (items: FileItem[]) => void;
   openItem: (id: string) => void;
   downloadItems: (ids: string[]) => void;
 }
@@ -516,19 +517,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
     );
   }, []);
 
-  const uploadFiles = useCallback<Ctx["uploadFiles"]>(
-    (entries, parentId) => {
-      const pid = parentId === undefined ? currentFolderId : parentId;
-      const added = entries.map((e) => {
-        const kind = kindFromName(e.name);
-        return blank(pid, e.name, kind, e.size);
-      });
-      setFiles((fs) => [...fs, ...added]);
-      setSelectionState(added.map((a) => a.id));
-      toast(`Uploaded ${added.length} file${added.length > 1 ? "s" : ""}`);
-    },
-    [blank, currentFolderId, toast]
-  );
+  const addFiles = useCallback<Ctx["addFiles"]>((items) => {
+    if (!items.length) return;
+    setFiles((fs) => [...fs.filter((f) => !items.some((i) => i.id === f.id)), ...items]);
+    setSelectionState(items.map((i) => i.id));
+  }, []);
 
   const openItem = useCallback<Ctx["openItem"]>(
     (id) => {
@@ -618,7 +611,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       toggleStar,
       setShares,
       updateLink,
-      uploadFiles,
+      addFiles,
       openItem,
       downloadItems,
     }),
@@ -627,7 +620,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       detailsOpen, sidebarCollapsed, theme, accent, dialog, openDialog, closeDialog, ctxMenu, openContextMenu, closeContextMenu,
       toasts, toast, dismissToast, clipboard, dragIds, search, setQuery, setFilters, commitSearch, removeRecentSearch,
       clearRecentSearches, windowState, settingsTab, currentFolderId, getFile, createFolder, replaceFiles, createFile, renameFile, deleteFiles,
-      restoreItem, purgeItems, emptyTrash, moveFiles, copyToClipboard, paste, toggleStar, setShares, updateLink, uploadFiles,
+      restoreItem, purgeItems, emptyTrash, moveFiles, copyToClipboard, paste, toggleStar, setShares, updateLink, addFiles,
       openItem, downloadItems,
     ]
   );

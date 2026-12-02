@@ -83,7 +83,7 @@ export default function HomePage() {
             <p className="mt-1 text-[14px] text-ink-2">{headline}</p>
           </div>
           <div className="flex flex-wrap gap-2">
-            <Button variant="primary" icon={Upload} disabled title="Uploads are coming soon">Upload files</Button>
+            <Button variant="primary" icon={Upload} onClick={() => app.openDialog({ type: "upload" })}>Upload files</Button>
             <Button icon={FolderPlus} onClick={newFolder}>New folder</Button>
             <Button icon={Image} onClick={() => navigate({ page: "photos" })}>Photos</Button>
           </div>

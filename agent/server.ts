@@ -8,10 +8,12 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { createClient } from "@supabase/supabase-js";
 import path from "node:path";
-import { watch } from "node:fs";
-import { mkdir, statfs } from "node:fs/promises";
+import { createWriteStream, watch } from "node:fs";
+import { mkdir, readdir, rename, rm, stat, statfs } from "node:fs/promises";
+import { pipeline } from "node:stream/promises";
+import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
-import { ensureFamilyFolder, ensureMemberFolder, inside, nameProblem, serialized, uniqueName } from "./folders.ts";
+import { ensureFamilyFolder, ensureMemberFolder, inside, kindFromName, nameProblem, serialized, uniqueName } from "./folders.ts";
 
 function required(name: string): string {
   const v = process.env[name];
@@ -166,6 +168,67 @@ async function createFolder(c: Caller, body: Record<string, unknown>) {
   });
 }
 
+/** Keep this much free on the drive no matter what. */
+const RESERVE_BYTES = 1024 ** 3;
+
+/**
+ * POST /files?name=…&parentId=… with the raw file as the body.
+ * Streams to a hidden .part file next to its destination, then (once complete) records it
+ * in the database and renames it into place, so a half-uploaded file never shows up.
+ */
+async function uploadFile(c: Caller, req: IncomingMessage, url: URL) {
+  const requested = (url.searchParams.get("name") ?? "").trim();
+  const parentId = url.searchParams.get("parentId") || null;
+  const problem = nameProblem(requested);
+  if (problem) throw new HttpError(400, problem);
+
+  const declared = Number(req.headers["content-length"]);
+  if (!Number.isFinite(declared) || declared < 0) throw new HttpError(411, "File size (Content-Length) is required");
+  const disk = await statfs(ROOT);
+  if (declared > disk.bavail * disk.bsize - RESERVE_BYTES) throw new HttpError(507, "Not enough space on the home drive");
+
+  const parentDir = parentId ? await folderPath(c, parentId) : await memberDir(c, c.user.id);
+  await mkdir(parentDir, { recursive: true });
+  const part = inside(parentDir, `.upload-${randomUUID()}.part`);
+
+  try {
+    await pipeline(req, createWriteStream(part, { flags: "wx" }));
+    const { size } = await stat(part);
+    if (size !== declared) throw new HttpError(400, "The upload was incomplete");
+
+    return await serialized(`folders:${c.family.id}`, async () => {
+      // Avoid names already used in the folder, in the database or on disk.
+      let siblings = c.db.from("files").select("name").is("deleted_at", null);
+      siblings = parentId ? siblings.eq("parent_id", parentId) : siblings.is("parent_id", null).eq("owner_id", c.user.id);
+      const { data: taken, error: sErr } = await siblings;
+      if (sErr) throw new Error(`Sibling lookup failed: ${sErr.message}`);
+      const onDisk = await readdir(parentDir);
+      const name = uniqueName(requested, [...taken.map((t) => t.name), ...onDisk], true);
+
+      const { data: row, error: insErr } = await c.db
+        .from("files")
+        .insert({ family_id: c.family.id, owner_id: c.user.id, parent_id: parentId, name, kind: kindFromName(name), size })
+        .select()
+        .single();
+      if (insErr) {
+        console.error(`File insert refused for ${c.user.email}: ${insErr.code} ${insErr.message}`);
+        if (insErr.code === "42501") throw new HttpError(403, "You can't upload here");
+        throw new Error(`Insert failed: ${insErr.message}`);
+      }
+      try {
+        await rename(part, inside(parentDir, name));
+      } catch (e) {
+        await c.db.from("files").delete().eq("id", row.id);
+        throw e;
+      }
+      console.log(`Uploaded ${path.relative(ROOT, inside(parentDir, name))} (${size} bytes, by ${c.user.email})`);
+      return row;
+    });
+  } finally {
+    await rm(part, { force: true }); // no-op once renamed into place
+  }
+}
+
 const server = createServer(async (req, res) => {
   cors(req, res);
   if (req.method === "OPTIONS") {
@@ -181,6 +244,10 @@ const server = createServer(async (req, res) => {
       await caller(req); // signed-in family members only
       const st = await statfs(ROOT);
       return send(res, 200, { total: st.blocks * st.bsize, free: st.bavail * st.bsize });
+    }
+    if (req.method === "POST" && url.pathname === "/files") {
+      const c = await caller(req);
+      return send(res, 201, await uploadFile(c, req, url));
     }
     if (req.method === "POST" && url.pathname === "/folders") {
       const c = await caller(req);
@@ -199,6 +266,9 @@ const server = createServer(async (req, res) => {
     send(res, 500, { error: "Agent error" });
   }
 });
+
+// Big uploads over a home connection can take a long time; don't cut them off.
+server.requestTimeout = 0;
 
 server.listen(PORT, () => {
   console.log(`HOMEROOM agent on http://localhost:${PORT}, storing files in ${ROOT}`);

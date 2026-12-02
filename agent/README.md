@@ -15,6 +15,7 @@ npm start              # http://localhost:8787
 | --- | --- |
 | `GET /health` | `{ "ok": true }` |
 | `GET /storage` | `{ total, free }` bytes of the drive holding `HOMEROOM_ROOT` |
+| `POST /files?name=…&parentId=…` | Raw file as the body. Streamed to a hidden `.part` file, then recorded in Supabase and renamed into place; returns the new `files` row. Refuses if it would leave under 1 GB free |
 | `POST /folders` | `{ name, parentId }` → creates the folder in Supabase and on disk; returns the new `files` row |
 | `POST /family/ensure` | Creates the caller's family folder if it doesn't exist yet; returns `{ folder, created }` |
 

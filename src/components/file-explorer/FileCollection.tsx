@@ -122,7 +122,7 @@ export function FileCollection({
       if (acceptUploads && e.dataTransfer.files.length) {
         e.preventDefault();
         setExternal(false);
-        const initial = Array.from(e.dataTransfer.files).map((f) => ({ name: f.name, size: f.size }));
+        const initial = Array.from(e.dataTransfer.files);
         app.openDialog({ type: "upload", initial });
       }
     },

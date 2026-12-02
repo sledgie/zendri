@@ -103,14 +103,37 @@ export function ensureMemberFolder(familyDir: string, userId: string, memberName
   return ensureMarked(familyDir, MEMBER_MARKER, "user_id", userId, memberName, "Member");
 }
 
-/** "Name", "Name (2)", … — the first not in `taken` (compared case-insensitively, like Windows). */
-export function uniqueName(name: string, taken: Iterable<string>): string {
+/**
+ * "Name", "Name (2)", … — the first not in `taken` (compared case-insensitively, like Windows).
+ * For files the counter goes before the extension: "photo (2).jpg".
+ */
+export function uniqueName(name: string, taken: Iterable<string>, isFile = false): string {
   const lower = new Set([...taken].map((t) => t.toLowerCase()));
   if (!lower.has(name.toLowerCase())) return name;
+  const dot = isFile ? name.lastIndexOf(".") : -1;
+  const base = dot > 0 ? name.slice(0, dot) : name;
+  const ext = dot > 0 ? name.slice(dot) : "";
   for (let n = 2; ; n++) {
-    const candidate = `${name} (${n})`;
+    const candidate = `${base} (${n})${ext}`;
     if (!lower.has(candidate.toLowerCase())) return candidate;
   }
+}
+
+const KIND_BY_EXT: Record<string, string> = {
+  pdf: "pdf",
+  doc: "docx", docx: "docx", odt: "docx", rtf: "docx",
+  xls: "xlsx", xlsx: "xlsx", ods: "xlsx", csv: "xlsx",
+  ppt: "pptx", pptx: "pptx", odp: "pptx",
+  txt: "txt", md: "txt", log: "txt", json: "txt",
+  jpg: "image", jpeg: "image", png: "image", gif: "image", webp: "image", heic: "image", heif: "image", bmp: "image", svg: "image", tif: "image", tiff: "image",
+  mp4: "video", mov: "video", avi: "video", mkv: "video", webm: "video", m4v: "video", wmv: "video", "3gp": "video",
+  zip: "zip", rar: "zip", "7z": "zip", tar: "zip", gz: "zip",
+};
+
+/** The `files.kind` for a file name, from its extension. */
+export function kindFromName(name: string): string {
+  const ext = name.includes(".") ? name.slice(name.lastIndexOf(".") + 1).toLowerCase() : "";
+  return KIND_BY_EXT[ext] ?? "other";
 }
 
 /** Run jobs for the same key one at a time (e.g. folder creation within a family). */
