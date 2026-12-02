@@ -1,7 +1,10 @@
-import { AppShell } from "./components/AppShell";
+import { AppProvider } from "./state/AppContext";
+import { AppShell } from "./components/layout/AppShell";
 
-export function App() {
-  return <AppShell />;
+export default function App() {
+  return (
+    <AppProvider>
+      <AppShell />
+    </AppProvider>
+  );
 }
-
-export default App;

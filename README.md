@@ -1,4 +1,17 @@
-# Responsive Device Testing Lab
+# Zendri — HOMEROOM Family Cloud
+
+The main app (`/`) is the **HOMEROOM** family cloud UI (`src/`). It is frontend-only for now: screens run on mock data in `src/data/` and the in-memory state in `src/state/AppContext.tsx`, with no backend. Real functionality will be added feature by feature.
+
+The **Responsive Device Testing Lab** lives at `/phoneviewer/` (`phoneviewer/index.html` -> `src/phoneviewer/`).
+
+| Route | Entry | Source |
+| --- | --- | --- |
+| `/` | `index.html` | `src/` |
+| `/phoneviewer/` | `phoneviewer/index.html` | `src/phoneviewer/` |
+
+---
+
+# Responsive Device Testing Lab (`/phoneviewer`)
 
 A modern, interactive browser-based responsive website testing laboratory built with **React**, **Vite**, **TypeScript**, **Tailwind CSS**, and **Lucide Icons**.
 
