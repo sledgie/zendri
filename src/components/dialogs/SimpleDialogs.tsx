@@ -5,6 +5,7 @@ import { Modal } from "../shared/Modal";
 import { Button } from "../shared/Button";
 import { FileIcon } from "../file-cards/FileIcon";
 import { pluralize } from "../../utils/format";
+import { errorMessage } from "../../utils/errorMessage";
 
 const INVALID = /[\\/:*?"<>|]/;
 
@@ -37,11 +38,26 @@ function NameField({ value, onChange, error, placeholder, selectBase }: { value:
 export function NewFolderDialog() {
   const app = useApp();
   const [name, setName] = useState("New folder");
-  const error = !name.trim() ? "Folder name can't be empty" : INVALID.test(name) ? 'Names can\'t contain \\ / : * ? " < > |' : null;
-  const submit = () => {
-    if (error) return;
-    app.createFolder(name);
-    app.closeDialog();
+  const [busy, setBusy] = useState(false);
+  const [serverError, setServerError] = useState<string | null>(null);
+  const error = !name.trim()
+    ? "Folder name can't be empty"
+    : INVALID.test(name)
+      ? 'Names can\'t contain \\ / : * ? " < > |'
+      : /[. ]$/.test(name)
+        ? "Names can't end with a dot or a space"
+        : null;
+  const submit = async () => {
+    if (error || busy) return;
+    setBusy(true);
+    setServerError(null);
+    try {
+      await app.createFolder(name);
+      app.closeDialog();
+    } catch (e) {
+      setServerError(errorMessage(e, "Couldn't create the folder. Please try again."));
+      setBusy(false);
+    }
   };
   return (
     <Modal
@@ -53,14 +69,14 @@ export function NewFolderDialog() {
       footer={
         <>
           <Button variant="ghost" onClick={app.closeDialog}>Cancel</Button>
-          <Button variant="primary" disabled={!!error} onClick={submit}>Create folder</Button>
+          <Button variant="primary" disabled={!!error || busy} onClick={submit}>{busy ? "Creating…" : "Create folder"}</Button>
         </>
       }
     >
-      <form onSubmit={(e) => { e.preventDefault(); submit(); }} className="flex items-start gap-3 pt-2">
+      <form onSubmit={(e) => { e.preventDefault(); void submit(); }} className="flex items-start gap-3 pt-2">
         <FileIcon kind="folder" size={44} className="mt-0.5 shrink-0" />
         <div className="flex-1">
-          <NameField value={name} onChange={setName} error={error} placeholder="Folder name" />
+          <NameField value={name} onChange={(v) => { setName(v); setServerError(null); }} error={error ?? serverError} placeholder="Folder name" />
         </div>
       </form>
     </Modal>

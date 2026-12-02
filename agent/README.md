@@ -1,0 +1,36 @@
+# HOMEROOM agent
+
+Runs on the PC that stores the family files (`F:\Homeroom`). The web app calls it with the
+signed-in user's Supabase token; the agent verifies that token with Supabase and only ever
+acts on the caller's own family.
+
+```bash
+cd agent
+npm install
+cp .env.example .env   # then fill in the values
+npm start              # http://localhost:8787
+```
+
+| Endpoint | What it does |
+| --- | --- |
+| `GET /health` | `{ "ok": true }` |
+| `POST /folders` | `{ name, parentId }` → creates the folder in Supabase and on disk; returns the new `files` row |
+| `POST /family/ensure` | Creates the caller's family folder if it doesn't exist yet; returns `{ folder, created }` |
+
+Disk layout: `<HOMEROOM_ROOT>\<Family>\<Member>\<folders…>`.
+
+Each family folder contains `.homeroom-family.json`, recording the family id it belongs to.
+That file, not the folder name, is how the agent finds a family's folder, so renaming the family
+or two families sharing a name is safe. Don't delete it.
+
+## Always on
+
+- **Start with Windows:** from an Administrator PowerShell, run
+  `powershell -ExecutionPolicy Bypass -File agent\install-startup.ps1`.
+  This registers the "HOMEROOM Agent" scheduled task: it runs as SYSTEM at boot (no login needed),
+  `run.cmd` restarts the agent if it exits, and output goes to `agent/agent.log`.
+  The agent exits when one of its `.ts` files changes and `run.cmd` restarts it, so code changes
+  apply automatically. After changing `.env` or `run.cmd`, run `agent\restart.ps1` as Administrator.
+- **Public HTTPS:** Tailscale Funnel proxies `https://asus-tuf.tail9e1a49.ts.net` to `localhost:8787`
+  (`tailscale funnel --bg 8787`; check with `tailscale funnel status`). The web app finds it via the
+  `VITE_HOMEROOM_AGENT_URL` GitHub variable.

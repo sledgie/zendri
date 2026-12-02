@@ -17,6 +17,7 @@ import { useState } from "react";
 import { useApp } from "../../state/AppContext";
 import { NOTIFICATIONS, STORAGE } from "../../data/misc";
 import { CURRENT_USER, memberById } from "../../data/members";
+import { useAuth } from "../../state/AuthContext";
 import { formatBytes, formatRelative } from "../../utils/format";
 import { Avatar } from "../shared/Avatar";
 import { IconButton } from "../shared/Button";
@@ -121,13 +122,16 @@ export function HelpPopover() {
 export function AccountMenuContent({ close }: { close: () => void }) {
   const app = useApp();
   const me = memberById(CURRENT_USER);
+  const { session, profile, signOut } = useAuth();
+  const myName = profile?.full_name || profile?.display_name || me.fullName;
+  const myEmail = session?.user.email ?? me.email;
   return (
     <div className="w-[300px]">
       <div className="flex items-center gap-3 px-4 pt-4 pb-3">
         <Avatar id={me.id} size={44} status />
         <div className="min-w-0">
-          <p className="truncate text-[14px] font-semibold text-ink">{me.fullName}</p>
-          <p className="truncate text-[12.5px] text-ink-2">{me.email}</p>
+          <p className="truncate text-[14px] font-semibold text-ink">{myName}</p>
+          <p className="truncate text-[12.5px] text-ink-2">{myEmail}</p>
         </div>
       </div>
       <div className="px-4 pb-3">
@@ -167,9 +171,9 @@ export function AccountMenuContent({ close }: { close: () => void }) {
                 app.openDialog({
                   type: "confirm",
                   title: "Sign out of HOMEROOM?",
-                  message: "Authentication isn't part of this design prototype, so nothing will actually happen.",
+                  message: "You'll need your email and password to sign back in.",
                   confirmLabel: "Sign out",
-                  onConfirm: () => app.toast("Signed out (simulated)", "info"),
+                  onConfirm: () => void signOut().catch(() => app.toast("Couldn't sign out. Please try again.", "error")),
                 }),
             },
           ]}

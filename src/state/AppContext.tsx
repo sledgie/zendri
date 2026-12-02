@@ -12,7 +12,9 @@ import type {
   ViewMode,
   FileLink,
 } from "../types";
-import { INITIAL_FILES, INITIAL_TRASH } from "../data/files";
+import { supabase } from "../lib/supabase";
+import { createFolder as agentCreateFolder } from "../lib/agent";
+import { toFileItem } from "../lib/files";
 import { RECENT_SEARCHES_INIT } from "../data/misc";
 import { CURRENT_USER } from "../data/members";
 import { ancestorsOf, descendantsOf, kindFromName, pathString } from "../utils/format";
@@ -101,7 +103,10 @@ interface Ctx {
   // file actions
   currentFolderId: string | null;
   getFile: (id: string) => FileItem | undefined;
-  createFolder: (name: string, parentId?: string | null) => string;
+  /** Creates the folder for real (database + drive). Rejects with a readable error. */
+  createFolder: (name: string, parentId?: string | null) => Promise<void>;
+  /** Replace the file list with what the server returned. */
+  replaceFiles: (files: FileItem[]) => void;
   createFile: (kind: FileKind, parentId?: string | null) => void;
   renameFile: (id: string, name: string) => void;
   deleteFiles: (ids: string[]) => void;
@@ -133,8 +138,9 @@ let idSeq = 1000;
 const newId = () => `n-${idSeq++}`;
 
 export function AppProvider({ children }: { children: ReactNode }) {
-  const [files, setFiles] = useState<FileItem[]>(INITIAL_FILES);
-  const [trash, setTrash] = useState<TrashItem[]>(INITIAL_TRASH);
+  // Real files come from Supabase (loaded once signed in); the Recycle Bin is still local-only.
+  const [files, setFiles] = useState<FileItem[]>([]);
+  const [trash, setTrash] = useState<TrashItem[]>([]);
   const [hist, setHist] = useState<{ stack: Loc[]; i: number }>({ stack: [HOME], i: 0 });
   const [selection, setSelectionState] = useState<string[]>([]);
   const anchor = useRef<string | null>(null);
@@ -316,16 +322,22 @@ export function AppProvider({ children }: { children: ReactNode }) {
   );
 
   const createFolder = useCallback<Ctx["createFolder"]>(
-    (name, parentId) => {
+    async (name, parentId) => {
       const pid = parentId === undefined ? currentFolderId : parentId;
-      const f = blank(pid, name.trim() || "New folder", "folder", 0);
+      const { data } = await supabase.auth.getSession();
+      if (!data.session) throw new Error("You're signed out. Please sign in again.");
+      const f = toFileItem(await agentCreateFolder(data.session.access_token, name.trim() || "New folder", pid));
       setFiles((fs) => [...fs, f]);
       setSelectionState([f.id]);
       toast(`Created folder "${f.name}"`);
-      return f.id;
     },
-    [blank, currentFolderId, toast]
+    [currentFolderId, toast]
   );
+
+  const replaceFiles = useCallback((next: FileItem[]) => {
+    setFiles(next);
+    setSelectionState([]);
+  }, []);
 
   const createFile = useCallback<Ctx["createFile"]>(
     (kind, parentId) => {
@@ -593,6 +605,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       currentFolderId,
       getFile,
       createFolder,
+      replaceFiles,
       createFile,
       renameFile,
       deleteFiles,
@@ -613,7 +626,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       files, trash, loc, navigate, back, forward, up, hist, selection, setSelection, clickItem, toggleSelected, viewMode, sort,
       detailsOpen, sidebarCollapsed, theme, accent, dialog, openDialog, closeDialog, ctxMenu, openContextMenu, closeContextMenu,
       toasts, toast, dismissToast, clipboard, dragIds, search, setQuery, setFilters, commitSearch, removeRecentSearch,
-      clearRecentSearches, windowState, settingsTab, currentFolderId, getFile, createFolder, createFile, renameFile, deleteFiles,
+      clearRecentSearches, windowState, settingsTab, currentFolderId, getFile, createFolder, replaceFiles, createFile, renameFile, deleteFiles,
       restoreItem, purgeItems, emptyTrash, moveFiles, copyToClipboard, paste, toggleStar, setShares, updateLink, uploadFiles,
       openItem, downloadItems,
     ]
