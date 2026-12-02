@@ -14,14 +14,20 @@ import {
   Sun,
   Tablet,
   Trash2,
+  UserMinus,
   UserPlus,
   Users,
   type LucideIcon,
 } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { useApp } from "../../state/AppContext";
+import { useAuth } from "../../state/AuthContext";
+import { useFamily } from "../../state/FamilyContext";
+import type { FamilyMember } from "../../lib/family";
+import { ProfileAvatar, personName } from "../../components/shared/ProfileAvatar";
+import { errorMessage } from "../../utils/errorMessage";
 import type { ThemeMode } from "../../types";
-import { CURRENT_USER, MEMBERS } from "../../data/members";
+import { MEMBERS } from "../../data/members";
 import { STORAGE } from "../../data/misc";
 import { Avatar } from "../../components/shared/Avatar";
 import { Badge, ProgressBar, Segmented, Select, Toggle } from "../../components/shared/Controls";
@@ -73,6 +79,84 @@ function useToggles(initial: Record<string, boolean>) {
   return bind;
 }
 
+const inputCls = "focus-ring h-9 w-[240px] rounded-lg border border-line-strong bg-surface px-3 text-[13px] text-ink shadow-card placeholder:text-ink-3 disabled:opacity-60";
+
+function ProfileCard() {
+  const { profile, session, updateProfile } = useAuth();
+  const app = useApp();
+  const [fullName, setFullName] = useState(profile?.full_name ?? "");
+  const [displayName, setDisplayName] = useState(profile?.display_name ?? "");
+  const [busy, setBusy] = useState(false);
+  const dirty = fullName.trim() !== (profile?.full_name ?? "") || displayName.trim() !== (profile?.display_name ?? "");
+  const valid = fullName.trim().length > 0 && fullName.trim().length <= 80 && displayName.trim().length <= 40;
+
+  const save = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!dirty || !valid || busy) return;
+    setBusy(true);
+    try {
+      await updateProfile({ full_name: fullName.trim(), display_name: displayName.trim() });
+      app.toast("Your name was updated");
+    } catch (err) {
+      app.toast(errorMessage(err, "Couldn't save your name."), "error");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Card title="Your profile" description={session?.user.email ? `Signed in as ${session.user.email}` : undefined}>
+      <form onSubmit={save}>
+        <Row title="Full name" description="How you appear to your family">
+          <input value={fullName} onChange={(e) => setFullName(e.target.value)} maxLength={80} required placeholder="Your full name" className={inputCls} />
+        </Row>
+        <Row title="Short name" description="Used in greetings and menus, e.g. your first name">
+          <input value={displayName} onChange={(e) => setDisplayName(e.target.value)} maxLength={40} placeholder="Optional" className={inputCls} />
+        </Row>
+        <div className="flex justify-end gap-2 border-t border-line px-5 py-3">
+          <Button type="button" variant="ghost" disabled={!dirty || busy} onClick={() => { setFullName(profile?.full_name ?? ""); setDisplayName(profile?.display_name ?? ""); }}>
+            Cancel
+          </Button>
+          <Button type="submit" variant="primary" disabled={!dirty || !valid || busy}>{busy ? "Saving…" : "Save"}</Button>
+        </div>
+      </form>
+    </Card>
+  );
+}
+
+function FamilyNameRow() {
+  const { toast } = useApp();
+  const { family, iAmOrganizer: canEdit, renameFamily } = useFamily();
+  const [name, setName] = useState(family?.name ?? "");
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    if (family) setName(family.name);
+  }, [family]);
+
+  const dirty = !!family && name.trim() !== family.name;
+  const save = async () => {
+    if (!dirty || busy || !name.trim()) return;
+    setBusy(true);
+    try {
+      await renameFamily(name.trim());
+      toast("Family name updated");
+    } catch (err) {
+      toast(errorMessage(err, "Couldn't rename the family."), "error");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Row title="Family name" description={canEdit ? "Shown on the Home screen and in invitations" : "Only the family organizer can change this"}>
+      <form onSubmit={(e) => { e.preventDefault(); void save(); }} className="flex items-center gap-2">
+        <input value={name} onChange={(e) => setName(e.target.value)} disabled={!canEdit} maxLength={80} placeholder={family ? "" : "Loading…"} className={inputCls} />
+        {dirty && <Button type="submit" size="sm" variant="primary" disabled={busy || !name.trim()}>{busy ? "Saving…" : "Save"}</Button>}
+      </form>
+    </Row>
+  );
+}
+
 /* ------------------------------ sections ------------------------------ */
 
 function General() {
@@ -80,10 +164,9 @@ function General() {
   const t = useToggles({ startup: true, extensions: true, confirm: true, sync: true });
   return (
     <>
+      <ProfileCard />
       <Card title="Family space" description="How your HOMEROOM appears to everyone at home">
-        <Row title="Family name" description="Shown on the Home screen and in invitations">
-          <input defaultValue="The Morgan Family" className="focus-ring h-9 w-[220px] rounded-lg border border-line-strong bg-surface px-3 text-[13px] text-ink shadow-card" />
-        </Row>
+        <FamilyNameRow />
         <Row title="Language">
           <Select defaultValue="en" className="w-[180px]"><option value="en">English (US)</option><option value="es">Español</option><option value="fr">Français</option><option value="de">Deutsch</option></Select>
         </Row>
@@ -226,60 +309,65 @@ function Storage() {
 
 function Family() {
   const app = useApp();
-  const [members, setMembers] = useState(MEMBERS.map((m) => ({ ...m, roleSel: m.id === "alex" ? "Organizer" : m.id === "jamie" ? "Teen" : "Parent" })));
-  const [pending, setPending] = useState<{ email: string; role: string }[]>([{ email: "grandma@morgan.family", role: "Viewer" }]);
-  const [email, setEmail] = useState("");
-  const [role, setRole] = useState("Parent");
+  const { members, membersError: loadError, me, iAmOrganizer, reloadMembers: reload, removeMember } = useFamily();
+
+  const confirmRemove = (m: FamilyMember) => {
+    const name = personName(m);
+    app.openDialog({
+      type: "confirm",
+      title: `Remove ${name}?`,
+      message: `${name} will lose access to the family space, including files shared with them. Their own files stay in HOMEROOM (and on the drive) until you decide what to do with them.`,
+      confirmLabel: "Remove member",
+      danger: true,
+      onConfirm: () => {
+        removeMember(m.id)
+          .then(() => app.toast(`${name} was removed from the family`))
+          .catch((e) => app.toast(errorMessage(e, `Couldn't remove ${name}.`), "error"));
+      },
+    });
+  };
+
   return (
     <>
-      <Card title="Invite someone" description="They'll get an email to join your family space">
-        <form
-          className="flex flex-wrap items-center gap-2.5 px-5 py-4"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (!/^\S+@\S+\.\S+$/.test(email)) return app.toast("Enter a valid email address", "error");
-            setPending([...pending, { email, role }]);
-            setEmail("");
-            app.toast(`Invitation sent to ${email}`);
-          }}
-        >
-          <input value={email} onChange={(e) => setEmail(e.target.value)} placeholder="name@email.com" className="focus-ring h-9 min-w-[220px] flex-1 rounded-lg border border-line-strong bg-surface px-3 text-[13px] text-ink shadow-card placeholder:text-ink-3" />
-          <Select value={role} onChange={(e) => setRole(e.target.value)} className="w-[140px]"><option>Parent</option><option>Teen</option><option>Child</option><option>Viewer</option></Select>
-          <Button variant="primary" icon={UserPlus} type="submit">Send invite</Button>
-        </form>
+      <Card title="Invite someone" description="Invitations are coming soon. For now, family members can't be added yet.">
+        <div className="flex flex-wrap items-center gap-2.5 px-5 py-4 opacity-60">
+          <input disabled placeholder="name@email.com" className="h-9 min-w-[220px] flex-1 rounded-lg border border-line-strong bg-surface px-3 text-[13px] text-ink shadow-card placeholder:text-ink-3" />
+          <Button variant="primary" icon={UserPlus} disabled>Send invite</Button>
+        </div>
       </Card>
-      <Card title={`Family members · ${members.length}`}>
-        {members.map((m) => (
+      <Card
+        title={`Family members${members ? ` · ${members.length}` : ""}`}
+        description={iAmOrganizer ? "As the family organizer, you can remove members." : "Only the family organizer can remove members."}
+      >
+        {loadError && (
+          <div className="flex items-center justify-between gap-4 px-5 py-4">
+            <p className="text-[13px] text-danger">{loadError}</p>
+            <Button size="sm" onClick={reload}>Try again</Button>
+          </div>
+        )}
+        {!members && !loadError && <p className="px-5 py-4 text-[13px] text-ink-3">Loading…</p>}
+        {members?.map((m) => (
           <div key={m.id} className="flex flex-wrap items-center gap-4 px-5 py-3">
-            <Avatar id={m.id} size={38} status />
+            <ProfileAvatar person={m} size={38} />
             <div className="min-w-[160px] flex-1">
-              <p className="text-[13.5px] font-medium text-ink">{m.fullName} {m.id === CURRENT_USER && <Badge tone="brand" className="ml-1">You</Badge>}</p>
-              <p className="text-[12.5px] text-ink-3">{m.email} · {m.lastSeen}</p>
+              <p className="text-[13.5px] font-medium text-ink">
+                {personName(m)}
+                {m.id === me?.id && <Badge tone="brand" className="ml-1.5">You</Badge>}
+                {m.is_organizer && <Badge className="ml-1.5">Organizer</Badge>}
+              </p>
+              <p className="text-[12.5px] text-ink-3">
+                {m.email}
+                {m.role_title && ` · ${m.role_title}`} · joined {new Date(m.joined_at).toLocaleDateString()}
+              </p>
             </div>
-            <span className="w-[80px] text-[12.5px] text-ink-2 tabular-nums">{formatBytes(m.used)}</span>
-            <Select value={m.roleSel} onChange={(e) => setMembers(members.map((x) => (x.id === m.id ? { ...x, roleSel: e.target.value } : x)))} className="w-[130px]" disabled={m.id === CURRENT_USER}>
-              <option>Organizer</option><option>Parent</option><option>Teen</option><option>Child</option>
-            </Select>
-            <Button
-              size="sm"
-              variant="ghost"
-              disabled={m.id === CURRENT_USER}
-              onClick={() => app.openDialog({ type: "confirm", title: `Remove ${m.name}?`, message: `${m.name} will lose access to the family space. Their files stay in HOMEROOM until you decide what to do with them.`, confirmLabel: "Remove member", danger: true, onConfirm: () => { setMembers((ms) => ms.filter((x) => x.id !== m.id)); app.toast(`${m.name} removed (simulated)`, "info"); } })}
-            >
-              Remove
-            </Button>
+            {iAmOrganizer && m.id !== me?.id && (
+              <Button size="sm" variant="ghost" icon={UserMinus} className="hover:bg-danger-soft hover:text-danger" onClick={() => confirmRemove(m)}>
+                Remove
+              </Button>
+            )}
           </div>
         ))}
       </Card>
-      {pending.length > 0 && (
-        <Card title="Pending invitations">
-          {pending.map((p) => (
-            <Row key={p.email} title={p.email} description={`Invited as ${p.role} · waiting to accept`}>
-              <Button size="sm" onClick={() => { setPending(pending.filter((x) => x !== p)); app.toast("Invitation cancelled", "info"); }}>Cancel</Button>
-            </Row>
-          ))}
-        </Card>
-      )}
     </>
   );
 }

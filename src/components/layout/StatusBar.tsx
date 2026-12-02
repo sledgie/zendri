@@ -1,12 +1,13 @@
 import { CheckCircle2, HardDrive, LayoutGrid, List, RefreshCw } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useApp } from "../../state/AppContext";
-import { STORAGE } from "../../data/misc";
+import { useFamily } from "../../state/FamilyContext";
 import { formatBytes, pluralize } from "../../utils/format";
 import { IconButton } from "../shared/Button";
 
 export function StatusBar() {
   const { loc, files, selection, viewMode, setViewMode, trash } = useApp();
+  const { storage } = useFamily();
   const [syncing, setSyncing] = useState(false);
 
   useEffect(() => {
@@ -47,7 +48,7 @@ export function StatusBar() {
           )}
         </span>
         <span className="hidden items-center gap-1.5 md:flex">
-          <HardDrive size={12} /> {formatBytes(STORAGE.used)} of {formatBytes(STORAGE.total)} used
+          <HardDrive size={12} /> {storage ? `${formatBytes(storage.total - storage.free)} of ${formatBytes(storage.total)} used` : "Drive offline"}
         </span>
         {loc.page === "files" && (
           <span className="flex items-center">

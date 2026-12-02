@@ -15,9 +15,10 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 import { useApp } from "../../state/AppContext";
-import { NOTIFICATIONS, STORAGE } from "../../data/misc";
-import { CURRENT_USER, memberById } from "../../data/members";
+import { NOTIFICATIONS } from "../../data/misc";
 import { useAuth } from "../../state/AuthContext";
+import { useFamily } from "../../state/FamilyContext";
+import { ProfileAvatar, personName } from "../shared/ProfileAvatar";
 import { formatBytes, formatRelative } from "../../utils/format";
 import { Avatar } from "../shared/Avatar";
 import { IconButton } from "../shared/Button";
@@ -121,25 +122,24 @@ export function HelpPopover() {
 
 export function AccountMenuContent({ close }: { close: () => void }) {
   const app = useApp();
-  const me = memberById(CURRENT_USER);
-  const { session, profile, signOut } = useAuth();
-  const myName = profile?.full_name || profile?.display_name || me.fullName;
-  const myEmail = session?.user.email ?? me.email;
+  const { signOut } = useAuth();
+  const { me, storage } = useFamily();
+  const myBytes = app.files.reduce((sum, f) => sum + f.size, 0);
   return (
     <div className="w-[300px]">
       <div className="flex items-center gap-3 px-4 pt-4 pb-3">
-        <Avatar id={me.id} size={44} status />
+        {me && <ProfileAvatar person={me} size={44} />}
         <div className="min-w-0">
-          <p className="truncate text-[14px] font-semibold text-ink">{myName}</p>
-          <p className="truncate text-[12.5px] text-ink-2">{myEmail}</p>
+          <p className="truncate text-[14px] font-semibold text-ink">{me ? personName(me) : ""}</p>
+          <p className="truncate text-[12.5px] text-ink-2">{me?.email}</p>
         </div>
       </div>
       <div className="px-4 pb-3">
         <div className="mb-1.5 flex justify-between text-[12px] text-ink-2">
           <span>Your storage</span>
-          <span className="font-medium text-ink">{formatBytes(me.used)}</span>
+          <span className="font-medium text-ink">{formatBytes(myBytes)}</span>
         </div>
-        <ProgressBar value={me.used / STORAGE.total} className="h-1.5" />
+        <ProgressBar value={storage ? myBytes / storage.total : 0} className="h-1.5" />
       </div>
       <div className="border-t border-line px-4 py-3">
         <p className="mb-2 text-[12px] font-medium text-ink-3">Appearance</p>
@@ -159,8 +159,8 @@ export function AccountMenuContent({ close }: { close: () => void }) {
           onClose={close}
           className="!p-0"
           items={[
-            { label: "Account settings", icon: UserCog, onSelect: () => app.navigate({ page: "settings" }) },
-            { label: "Family members", icon: Users, onSelect: () => app.navigate({ page: "settings" }) },
+            { label: "Account settings", icon: UserCog, onSelect: () => { app.setSettingsTab("general"); app.navigate({ page: "settings" }); } },
+            { label: "Family members", icon: Users, onSelect: () => { app.setSettingsTab("family"); app.navigate({ page: "settings" }); } },
             { label: "Settings", icon: Settings, onSelect: () => app.navigate({ page: "settings" }) },
             "divider",
             {
@@ -183,13 +183,18 @@ export function AccountMenuContent({ close }: { close: () => void }) {
   );
 }
 
+function MyAvatar() {
+  const { me } = useFamily();
+  return me ? <ProfileAvatar person={me} size={30} /> : <span className="block h-[30px] w-[30px] rounded-full bg-sunken" />;
+}
+
 export function AccountAvatarMenu() {
   return (
     <Popover
       align="right"
       trigger={({ toggle, open }) => (
         <button onClick={toggle} aria-label="Account menu" className={cn("focus-ring ml-1 rounded-full p-0.5 transition-all hover:ring-2 hover:ring-brand/30", open && "ring-2 ring-brand/40")}>
-          <Avatar id={CURRENT_USER} size={30} status />
+          <MyAvatar />
         </button>
       )}
     >

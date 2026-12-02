@@ -2,7 +2,9 @@ import { FolderPlus, Image, Share2, Upload, Users } from "lucide-react";
 import { useMemo } from "react";
 import { useApp } from "../../state/AppContext";
 import { ACTIVITY, STORAGE } from "../../data/misc";
-import { CURRENT_USER, memberById, memberName } from "../../data/members";
+import { CURRENT_USER, memberName } from "../../data/members";
+import { useFamily } from "../../state/FamilyContext";
+import { personShortName } from "../../components/shared/ProfileAvatar";
 import { Avatar, AvatarStack } from "../../components/shared/Avatar";
 import { Button } from "../../components/shared/Button";
 import { SectionHeader } from "../../components/shared/SectionHeader";
@@ -15,7 +17,7 @@ import { formatBytes, formatRelative, greeting, pathString, pluralize } from "..
 export default function HomePage() {
   const app = useApp();
   const { files, navigate } = app;
-  const me = memberById(CURRENT_USER);
+  const { me } = useFamily();
 
   const quick = useMemo(() => files.filter((f) => f.parentId === null && f.kind === "folder"), [files]);
   const recent = useMemo(
@@ -49,7 +51,7 @@ export default function HomePage() {
               {new Date().toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" })}
             </p>
             <h1 className="mt-1 text-[28px] leading-tight font-semibold tracking-tight text-ink">
-              {greeting()}, {me.name}
+              {greeting()}{me ? `, ${personShortName(me)}` : ""}
             </h1>
             <p className="mt-1 text-[14px] text-ink-2">Jamie updated a project 3 hours ago, and Taylor added new picnic photos. Here's what's happening at home.</p>
           </div>

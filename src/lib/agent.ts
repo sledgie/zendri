@@ -26,6 +26,18 @@ export function createFolder(accessToken: string, name: string, parentId: string
   });
 }
 
+export interface DriveStorage {
+  /** bytes */
+  total: number;
+  /** bytes */
+  free: number;
+}
+
+/** Capacity and free space of the drive holding the family files. */
+export function getStorage(accessToken: string) {
+  return call<DriveStorage>("/storage", accessToken);
+}
+
 /** Make sure the signed-in user's family has its folder on the drive (idempotent). */
 export function ensureFamilyFolder(accessToken: string) {
   return call<{ folder: string; created: boolean }>("/family/ensure", accessToken, { method: "POST" });

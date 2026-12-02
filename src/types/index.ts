@@ -106,7 +106,7 @@ export type PageId =
 export interface Loc {
   page: PageId;
   folderId: string | null;
-  memberId?: MemberId;
+  memberId?: string;
 }
 
 export type SortKey = "name" | "modified" | "type" | "size" | "owner" | "opened" | "location";

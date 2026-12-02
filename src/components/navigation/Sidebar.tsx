@@ -2,10 +2,9 @@ import { ChevronsUpDown, Clock, FolderOpen, HardDrive, Home, Image, PanelLeftClo
 import { useState } from "react";
 import { useApp } from "../../state/AppContext";
 import type { PageId } from "../../types";
-import { CURRENT_USER, MEMBERS, memberById } from "../../data/members";
-import { STORAGE } from "../../data/misc";
+import { useFamily } from "../../state/FamilyContext";
 import { formatBytes } from "../../utils/format";
-import { Avatar } from "../shared/Avatar";
+import { ProfileAvatar, personName, personShortName } from "../shared/ProfileAvatar";
 import { ProgressBar } from "../shared/Controls";
 import { Popover } from "../shared/Popover";
 import { AccountMenuContent } from "../menus/HeaderMenus";
@@ -85,8 +84,11 @@ export function Sidebar() {
   const app = useApp();
   const { loc, navigate, files, trash, sidebarCollapsed: collapsed, setSidebarCollapsed, dragIds, moveFiles, deleteFiles, setDragIds } = app;
   const favCount = files.filter((f) => f.starred).length;
-  const pct = STORAGE.used / STORAGE.total;
-  const me = memberById(CURRENT_USER);
+  const { members, me, storage } = useFamily();
+  const people = members ?? (me ? [me] : []);
+  const used = storage ? storage.total - storage.free : 0;
+  const pct = storage ? used / storage.total : 0;
+  const openStorage = () => { app.setSettingsTab("storage"); navigate({ page: "settings" }); };
 
   return (
     <nav
@@ -127,16 +129,16 @@ export function Sidebar() {
         <div className={cn("pt-4 pb-1", collapsed ? "px-0" : "px-3")}>
           {collapsed ? <div className="mx-2 h-px bg-line" /> : <span className="text-[11px] font-semibold tracking-wider text-ink-3 uppercase">Family</span>}
         </div>
-        {MEMBERS.map((m) => (
-          <NavButton key={m.id} collapsed={collapsed} label={m.id === CURRENT_USER ? `${m.name} (you)` : m.name} active={loc.page === "member" && loc.memberId === m.id} onClick={() => navigate({ page: "member", memberId: m.id })}>
-            <Avatar id={m.id} size={22} status />
+        {people.map((m) => (
+          <NavButton key={m.id} collapsed={collapsed} label={m.id === me?.id ? `${personShortName(m)} (you)` : personShortName(m)} active={loc.page === "member" && loc.memberId === m.id} onClick={() => navigate({ page: "member", memberId: m.id })}>
+            <ProfileAvatar person={m} size={22} />
           </NavButton>
         ))}
       </div>
 
       <div className="mt-2 space-y-2">
         {collapsed ? (
-          <button onClick={() => { app.setSettingsTab("storage"); navigate({ page: "settings" }); }} title={`${formatBytes(STORAGE.used)} of ${formatBytes(STORAGE.total)} used`} className="flex w-full flex-col items-center gap-1.5 rounded-lg py-2 text-ink-3 hover:bg-sunken/60">
+          <button onClick={openStorage} title={storage ? `${formatBytes(used)} of ${formatBytes(storage.total)} used` : "Drive offline"} className="flex w-full flex-col items-center gap-1.5 rounded-lg py-2 text-ink-3 hover:bg-sunken/60">
             <HardDrive size={17} />
             <ProgressBar value={pct} className="h-1 w-8" />
           </button>
@@ -146,15 +148,21 @@ export function Sidebar() {
               <span className="flex items-center gap-2 text-[12.5px] font-semibold text-ink">
                 <HardDrive size={15} className="text-brand" /> Storage
               </span>
-              <button onClick={() => { app.setSettingsTab("storage"); navigate({ page: "settings" }); }} className="text-[12px] font-medium text-brand hover:underline">
+              <button onClick={openStorage} className="text-[12px] font-medium text-brand hover:underline">
                 Manage
               </button>
             </div>
-            <ProgressBar value={pct} />
-            <p className="mt-2 text-[12.5px] font-medium text-ink">
-              {formatBytes(STORAGE.used)} <span className="font-normal text-ink-2">of {formatBytes(STORAGE.total)} used</span>
-            </p>
-            <p className="text-[12px] text-ink-3">{formatBytes(STORAGE.total - STORAGE.used)} remaining</p>
+            {storage ? (
+              <>
+                <ProgressBar value={pct} />
+                <p className="mt-2 text-[12.5px] font-medium text-ink">
+                  {formatBytes(used)} <span className="font-normal text-ink-2">of {formatBytes(storage.total)} used</span>
+                </p>
+                <p className="text-[12px] text-ink-3">{formatBytes(storage.free)} remaining</p>
+              </>
+            ) : (
+              <p className="text-[12px] text-ink-3">The home drive can't be reached right now.</p>
+            )}
           </div>
         )}
 
@@ -170,12 +178,12 @@ export function Sidebar() {
               className={cn("focus-ring flex w-full items-center rounded-xl border border-line bg-surface p-2 text-left shadow-card transition-all hover:border-line-strong", collapsed ? "justify-center" : "gap-2.5", open && "border-brand/40")}
               aria-label="Account menu"
             >
-              <Avatar id={me.id} size={32} status />
-              {!collapsed && (
+              {me && <ProfileAvatar person={me} size={32} />}
+              {!collapsed && me && (
                 <>
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate text-[13px] font-semibold text-ink">{me.fullName}</span>
-                    <span className="block truncate text-[11.5px] text-ink-3">{me.role}</span>
+                    <span className="block truncate text-[13px] font-semibold text-ink">{personName(me)}</span>
+                    <span className="block truncate text-[11.5px] text-ink-3">{me.role_title || (me.is_organizer ? "Family organizer" : "Family member")}</span>
                   </span>
                   <ChevronsUpDown size={15} className="text-ink-3" />
                 </>

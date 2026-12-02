@@ -9,7 +9,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { createClient } from "@supabase/supabase-js";
 import path from "node:path";
 import { watch } from "node:fs";
-import { mkdir } from "node:fs/promises";
+import { mkdir, statfs } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { ensureFamilyFolder, ensureMemberFolder, inside, nameProblem, serialized, uniqueName } from "./folders.ts";
 
@@ -176,6 +176,11 @@ const server = createServer(async (req, res) => {
   try {
     if (req.method === "GET" && url.pathname === "/health") {
       return send(res, 200, { ok: true });
+    }
+    if (req.method === "GET" && url.pathname === "/storage") {
+      await caller(req); // signed-in family members only
+      const st = await statfs(ROOT);
+      return send(res, 200, { total: st.blocks * st.bsize, free: st.bavail * st.bsize });
     }
     if (req.method === "POST" && url.pathname === "/folders") {
       const c = await caller(req);

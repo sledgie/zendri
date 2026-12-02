@@ -25,6 +25,8 @@ interface AuthCtx {
   signUp: (email: string, password: string, fullName: string) => Promise<boolean>;
   signOut: () => Promise<void>;
   createFamily: (name: string) => Promise<void>;
+  /** Save changes to your own name/role; the new profile is used everywhere at once. */
+  updateProfile: (patch: Partial<Pick<Profile, "full_name" | "display_name" | "role_title">>) => Promise<void>;
 }
 
 const Ctx = createContext<AuthCtx | null>(null);
@@ -110,9 +112,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setProfile(await fetchProfile(userId));
   }, [userId]);
 
+  const updateProfile = useCallback<AuthCtx["updateProfile"]>(async (patch) => {
+    if (!userId) throw new Error("Not signed in");
+    const { data, error } = await supabase
+      .from("profiles")
+      .update(patch)
+      .eq("id", userId)
+      .select("id, family_id, full_name, display_name, role_title, avatar_from, avatar_to")
+      .single();
+    if (error) throw error;
+    setProfile(data);
+  }, [userId]);
+
   const value = useMemo(
-    () => ({ loading, session, profile, profileError, signIn, signUp, signOut, createFamily }),
-    [loading, session, profile, profileError, signIn, signUp, signOut, createFamily]
+    () => ({ loading, session, profile, profileError, signIn, signUp, signOut, createFamily, updateProfile }),
+    [loading, session, profile, profileError, signIn, signUp, signOut, createFamily, updateProfile]
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

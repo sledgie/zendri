@@ -3,6 +3,7 @@ import { AppProvider, useApp } from "./state/AppContext";
 import { agentConfigured, ensureFamilyFolder } from "./lib/agent";
 import { loadFiles } from "./lib/files";
 import { AuthProvider, useAuth } from "./state/AuthContext";
+import { FamilyProvider } from "./state/FamilyContext";
 import { AppShell } from "./components/layout/AppShell";
 import { LogoMark } from "./components/shared/Logo";
 import AuthPage from "./pages/Auth/AuthPage";
@@ -49,11 +50,11 @@ function AuthGate() {
   }
   if (!profile?.family_id) return <FamilySetupPage />;
   return (
-    <>
+    <FamilyProvider>
       <FamilyFolderSync />
       <FilesLoader />
       <AppShell />
-    </>
+    </FamilyProvider>
   );
 }
 

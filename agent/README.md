@@ -14,6 +14,7 @@ npm start              # http://localhost:8787
 | Endpoint | What it does |
 | --- | --- |
 | `GET /health` | `{ "ok": true }` |
+| `GET /storage` | `{ total, free }` bytes of the drive holding `HOMEROOM_ROOT` |
 | `POST /folders` | `{ name, parentId }` → creates the folder in Supabase and on disk; returns the new `files` row |
 | `POST /family/ensure` | Creates the caller's family folder if it doesn't exist yet; returns `{ folder, created }` |
 
