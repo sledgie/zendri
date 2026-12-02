@@ -85,6 +85,13 @@ export default function AuthPage() {
           placeholder={signingUp ? "At least 8 characters" : ""}
         />
         <FormError message={error} />
+        {signingUp && (
+          <p className="text-[12px] leading-relaxed text-ink-3">
+            By creating an account, you agree to the{" "}
+            <a href="terms.html" target="_blank" rel="noopener" className="font-medium text-brand hover:underline">Terms of Service</a> and{" "}
+            <a href="privacy.html" target="_blank" rel="noopener" className="font-medium text-brand hover:underline">Privacy Policy</a>.
+          </p>
+        )}
         <Button type="submit" variant="primary" size="lg" icon={signingUp ? UserPlus : LogIn} className="w-full" disabled={busy}>
           {busy ? "Please wait…" : signingUp ? "Create account" : "Sign in"}
         </Button>

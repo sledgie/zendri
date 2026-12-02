@@ -179,6 +179,11 @@ export function AccountMenuContent({ close }: { close: () => void }) {
           ]}
         />
       </div>
+      <div className="flex justify-center gap-2 border-t border-line px-3 py-2 text-[11.5px] text-ink-3">
+        <a href="terms.html" target="_blank" rel="noopener" className="hover:text-ink hover:underline">Terms</a>
+        <span>·</span>
+        <a href="privacy.html" target="_blank" rel="noopener" className="hover:text-ink hover:underline">Privacy</a>
+      </div>
     </div>
   );
 }

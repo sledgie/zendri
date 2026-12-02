@@ -174,6 +174,7 @@ export default function PhotosPage() {
     <div className="flex h-full flex-col bg-surface">
       <PageHeader title="Photos" subtitle={`${PHOTOS.length} photos and ${ALBUMS.length} albums from the whole family`} icon={<span className="flex h-10 w-10 items-center justify-center rounded-xl bg-brand-soft text-brand"><Images size={20} /></span>}>
         <Button icon={FolderPlus} onClick={() => app.toast("Creating albums isn't wired up in the prototype", "info")}>New album</Button>
+        <Button icon={Images} onClick={() => app.openDialog({ type: "googleImport" })}>Import from Google Photos</Button>
         <Button variant="primary" icon={Upload} onClick={() => app.openDialog({ type: "upload" })}>Add photos</Button>
       </PageHeader>
       <div className="flex gap-1 border-b border-line px-6">

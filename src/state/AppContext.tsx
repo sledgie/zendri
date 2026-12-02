@@ -34,6 +34,7 @@ export type DialogState =
   | { type: "delete"; ids: string[] }
   | { type: "properties"; id: string }
   | { type: "upload"; initial?: File[] }
+  | { type: "googleImport" }
   | { type: "preview"; id: string }
   | {
       type: "confirm";

@@ -9,6 +9,9 @@
       // /phoneviewer; forward to the device viewer's own page instead.
       if (/\/phoneviewer\/?$/.test(location.pathname)) {
         location.replace(location.pathname.replace(/\/?$/, "/index.html") + location.search + location.hash);
+      } else if (/\/(terms|privacy)\/?$/.test(location.pathname)) {
+        // Short links: /terms and /privacy go to the static pages.
+        location.replace(location.pathname.replace(/\/?$/, ".html") + location.hash);
       }
     </script>
     <link rel="icon" type="image/png" href="favicon.png" />

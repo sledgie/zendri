@@ -9,12 +9,14 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { createClient } from "@supabase/supabase-js";
 import path from "node:path";
 import { createReadStream, createWriteStream, watch } from "node:fs";
-import { mkdir, readdir, rename, rm, stat, statfs } from "node:fs/promises";
+import { mkdir, readdir, rename, rm, stat, statfs, utimes } from "node:fs/promises";
+import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { contentType, LINK_TTL_SECONDS, makeLinkToken, readLinkToken } from "./links.ts";
 import { canThumbnail, thumbnailFor } from "./thumbs.ts";
+import { createSession, deleteSession, downloadPicked, durationMs, getSession, GoogleError, listPicked, validSessionId, type PickedItem } from "./google.ts";
 import { ensureFamilyFolder, ensureMemberFolder, inside, kindFromName, nameProblem, serialized, uniqueName } from "./folders.ts";
 
 function required(name: string): string {
@@ -433,37 +435,172 @@ async function uploadFile(c: Caller, req: IncomingMessage, url: URL) {
     const { size } = await stat(part);
     if (size !== declared) throw new HttpError(400, "The upload was incomplete");
 
-    return await serialized(`folders:${c.family.id}`, async () => {
-      // Avoid names already used in the folder, in the database or on disk.
-      let siblings = c.db.from("files").select("name").is("deleted_at", null);
-      siblings = parentId ? siblings.eq("parent_id", parentId) : siblings.is("parent_id", null).eq("owner_id", c.user.id);
-      const { data: taken, error: sErr } = await siblings;
-      if (sErr) throw new Error(`Sibling lookup failed: ${sErr.message}`);
-      const onDisk = await readdir(parentDir);
-      const name = uniqueName(requested, [...taken.map((t) => t.name), ...onDisk], true);
-
-      const { data: row, error: insErr } = await c.db
-        .from("files")
-        .insert({ family_id: c.family.id, owner_id: c.user.id, parent_id: parentId, name, kind: kindFromName(name), size })
-        .select()
-        .single();
-      if (insErr) {
-        console.error(`File insert refused for ${c.user.email}: ${insErr.code} ${insErr.message}`);
-        if (insErr.code === "42501") throw new HttpError(403, "You can't upload here");
-        throw new Error(`Insert failed: ${insErr.message}`);
-      }
-      try {
-        await rename(part, inside(parentDir, name));
-      } catch (e) {
-        await c.db.from("files").delete().eq("id", row.id);
-        throw e;
-      }
-      console.log(`Uploaded ${path.relative(ROOT, inside(parentDir, name))} (${size} bytes, by ${c.user.email})`);
-      return row;
-    });
+    return (await storeFile(c, { part, parentId, parentDir, requested, size, verb: "Uploaded" }))!;
   } finally {
     await rm(part, { force: true }); // no-op once renamed into place
   }
+}
+
+/**
+ * Record a fully written `.part` file in Supabase and move it into place under a free name.
+ * With `skipDuplicates`, a file with the same name and size already in the folder means
+ * "already there": returns null and leaves the .part for the caller to remove.
+ */
+async function storeFile(
+  c: Caller,
+  o: { part: string; parentId: string | null; parentDir: string; requested: string; size: number; verb: string; skipDuplicates?: boolean }
+) {
+  const { part, parentId, parentDir, requested, size } = o;
+  return serialized(`folders:${c.family.id}`, async () => {
+    // Avoid names already used in the folder, in the database or on disk.
+    let siblings = c.db.from("files").select("name, size").is("deleted_at", null);
+    siblings = parentId ? siblings.eq("parent_id", parentId) : siblings.is("parent_id", null).eq("owner_id", c.user.id);
+    const { data: taken, error: sErr } = await siblings;
+    if (sErr) throw new Error(`Sibling lookup failed: ${sErr.message}`);
+    if (o.skipDuplicates && taken.some((t) => t.name.toLowerCase() === requested.toLowerCase() && Number(t.size) === size)) return null;
+    const onDisk = await readdir(parentDir);
+    const name = uniqueName(requested, [...taken.map((t) => t.name), ...onDisk], true);
+
+    const { data: row, error: insErr } = await c.db
+      .from("files")
+      .insert({ family_id: c.family.id, owner_id: c.user.id, parent_id: parentId, name, kind: kindFromName(name), size })
+      .select()
+      .single();
+    if (insErr) {
+      console.error(`File insert refused for ${c.user.email}: ${insErr.code} ${insErr.message}`);
+      if (insErr.code === "42501") throw new HttpError(403, "You can't add files here");
+      throw new Error(`Insert failed: ${insErr.message}`);
+    }
+    try {
+      await rename(part, inside(parentDir, name));
+    } catch (e) {
+      await c.db.from("files").delete().eq("id", row.id);
+      throw e;
+    }
+    console.log(`${o.verb} ${path.relative(ROOT, inside(parentDir, name))} (${size} bytes, by ${c.user.email})`);
+    return row;
+  });
+}
+
+/* ─────────────── Google Photos import ─────────────── */
+
+interface ImportJob {
+  id: string;
+  userId: string;
+  caller: Caller; // refreshed on every status poll, so long imports keep a valid Supabase token
+  total: number;
+  imported: number;
+  skipped: number;
+  failed: { name: string; reason: string }[];
+  current: string[];
+  finished: boolean;
+  error: string | null;
+  finishedAt?: number;
+}
+const importJobs = new Map<string, ImportJob>();
+const IMPORT_WORKERS = 3;
+
+const googleToken = (body: Record<string, unknown>) => {
+  const t = body.googleToken;
+  if (typeof t !== "string" || t.length < 20 || t.length > 4096) throw new HttpError(400, "Connect Google Photos first");
+  return t;
+};
+
+function asHttp(e: unknown): never {
+  if (e instanceof GoogleError) throw new HttpError(e.status, e.message);
+  throw e;
+}
+
+/** A safe file name for something picked in Google Photos. */
+function pickedName(item: PickedItem): string {
+  const raw = (item.mediaFile?.filename ?? "").replace(/[\\/:*?"<>|\x00-\x1f]/g, "_").replace(/[. ]+$/, "").trim();
+  if (raw && !nameProblem(raw)) return raw;
+  const ext = item.type === "VIDEO" ? "mp4" : (item.mediaFile?.mimeType?.split("/")[1] ?? "jpg").replace("jpeg", "jpg");
+  return `Google Photos ${item.id.slice(0, 12)}.${ext}`;
+}
+
+async function importOne(job: ImportJob, token: string, item: PickedItem, parentId: string | null, parentDir: string) {
+  const name = pickedName(item);
+  job.current.push(name);
+  const part = inside(parentDir, `.upload-${randomUUID()}.part`);
+  try {
+    const res = await downloadPicked(token, item);
+    const declared = Number(res.headers.get("content-length"));
+    const disk = await statfs(ROOT);
+    const free = disk.bavail * disk.bsize - RESERVE_BYTES;
+    if (free <= 0 || (Number.isFinite(declared) && declared > free)) throw new HttpError(507, "Not enough space on the home drive");
+    await pipeline(Readable.fromWeb(res.body as import("node:stream/web").ReadableStream), createWriteStream(part, { flags: "wx" }));
+    if (item.createTime) {
+      const t = new Date(item.createTime);
+      if (!isNaN(+t)) await utimes(part, t, t).catch(() => {});
+    }
+    const { size } = await stat(part);
+    const row = await storeFile(job.caller, { part, parentId, parentDir, requested: name, size, verb: "Imported from Google Photos", skipDuplicates: true });
+    if (row) job.imported++;
+    else job.skipped++;
+  } catch (e) {
+    // These stop the whole import instead of failing every remaining item one by one.
+    if (e instanceof HttpError && e.status === 507) throw e;
+    if (e instanceof GoogleError && e.status === 401) throw new Error("Google access expired (it lasts about an hour). Pick the rest again; photos already copied are skipped.");
+    if (e instanceof Error && /JWT|PGRST301/i.test(e.message)) throw new Error("Your HOMEROOM sign-in expired. Keep HOMEROOM open until the import finishes, then pick the rest again.");
+    job.failed.push({ name, reason: e instanceof Error ? e.message : "Unknown error" });
+  } finally {
+    job.current = job.current.filter((n) => n !== name);
+    await rm(part, { force: true });
+  }
+}
+
+/** POST /google/import { googleToken, sessionId, parentId } → { jobId }. Runs in the background. */
+async function startImport(c: Caller, body: Record<string, unknown>) {
+  const token = googleToken(body);
+  if (!validSessionId(body.sessionId)) throw new HttpError(400, "Missing Google Photos session");
+  const sessionId = body.sessionId;
+  const parentId = typeof body.parentId === "string" && body.parentId ? body.parentId : null;
+  const parentDir = parentId ? await folderPath(c, parentId) : await memberDir(c, c.user.id);
+  await mkdir(parentDir, { recursive: true });
+
+  const items = await listPicked(token, sessionId).catch(asHttp);
+  if (!items.length) throw new HttpError(400, "No photos were picked");
+
+  const job: ImportJob = { id: randomUUID(), userId: c.user.id, caller: c, total: items.length, imported: 0, skipped: 0, failed: [], current: [], finished: false, error: null };
+  importJobs.set(job.id, job);
+  console.log(`Google Photos import of ${items.length} items started by ${c.user.email}`);
+
+  void (async () => {
+    const queue = [...items];
+    let stop: string | null = null;
+    const worker = async () => {
+      while (!stop && queue.length) {
+        const item = queue.shift()!;
+        try {
+          await importOne(job, token, item, parentId, parentDir);
+        } catch (e) {
+          stop = e instanceof Error ? e.message : "Import stopped";
+        }
+      }
+    };
+    await Promise.all(Array.from({ length: IMPORT_WORKERS }, worker));
+    if (stop) {
+      job.error = stop;
+      for (const item of queue) job.failed.push({ name: pickedName(item), reason: "Not imported (import stopped)" });
+    }
+    job.finished = true;
+    job.finishedAt = Date.now();
+    await deleteSession(token, sessionId);
+    console.log(`Google Photos import finished: ${job.imported} imported, ${job.skipped} skipped, ${job.failed.length} failed${stop ? ` (${stop})` : ""}`);
+  })();
+
+  return { jobId: job.id, total: items.length };
+}
+
+/** GET /google/import/:id → progress. Only the person who started it can see it. */
+function importStatus(c: Caller, id: string) {
+  const job = importJobs.get(id);
+  if (!job || job.userId !== c.user.id) throw new HttpError(404, "Import not found");
+  job.caller = c;
+  for (const [k, j] of importJobs) if (j.finishedAt && Date.now() - j.finishedAt > 3600_000) importJobs.delete(k);
+  const { caller: _c, userId: _u, finishedAt: _f, ...view } = job;
+  return view;
 }
 
 const server = createServer(async (req, res) => {
@@ -489,6 +626,26 @@ const server = createServer(async (req, res) => {
     const thumb = url.pathname.match(/^\/thumb\/([^/]+)\/[^/]*$/);
     if (req.method === "GET" && thumb) {
       return await serveThumb(res, thumb[1]);
+    }
+    if (req.method === "POST" && url.pathname === "/google/sessions") {
+      await caller(req); // family members only
+      const s = await createSession(googleToken(await readJson(req))).catch(asHttp);
+      return send(res, 200, { id: s.id, pickerUri: s.pickerUri, pollMs: durationMs(s.pollingConfig?.pollInterval, 3000), timeoutMs: durationMs(s.pollingConfig?.timeoutIn, 15 * 60_000) });
+    }
+    const gs = url.pathname.match(/^\/google\/sessions\/([A-Za-z0-9_-]{1,200})\/status$/);
+    if (req.method === "POST" && gs) {
+      await caller(req);
+      const s = await getSession(googleToken(await readJson(req)), gs[1]).catch(asHttp);
+      return send(res, 200, { mediaItemsSet: !!s.mediaItemsSet });
+    }
+    if (req.method === "POST" && url.pathname === "/google/import") {
+      const c = await caller(req);
+      return send(res, 200, await startImport(c, await readJson(req)));
+    }
+    const gi = url.pathname.match(/^\/google\/import\/([0-9a-f-]{36})$/);
+    if (req.method === "GET" && gi) {
+      const c = await caller(req);
+      return send(res, 200, importStatus(c, gi[1]));
     }
     if (req.method === "POST" && url.pathname === "/files/links") {
       const c = await caller(req);

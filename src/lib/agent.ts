@@ -122,3 +122,32 @@ export const trashItem = (accessToken: string, id: string) => post<{ ok: true }>
 export const restoreItem = (accessToken: string, id: string) => post<{ ok: true; name: string; parentId: string | null }>(`/files/${id}/restore`, accessToken);
 /** Delete permanently (only for items already in the Recycle Bin). */
 export const purgeItem = (accessToken: string, id: string) => post<{ ok: true }>(`/files/${id}/purge`, accessToken);
+
+/* ─────────────── Google Photos import ─────────────── */
+
+export interface GoogleSession {
+  id: string;
+  pickerUri: string;
+  pollMs: number;
+  timeoutMs: number;
+}
+export interface ImportProgress {
+  id: string;
+  total: number;
+  imported: number;
+  skipped: number;
+  failed: { name: string; reason: string }[];
+  current: string[];
+  finished: boolean;
+  error: string | null;
+}
+
+/** Start a Google Photos Picker session (the agent talks to Google). */
+export const createGoogleSession = (accessToken: string, googleToken: string) => post<GoogleSession>("/google/sessions", accessToken, { googleToken });
+/** Has the user finished picking? */
+export const googleSessionStatus = (accessToken: string, googleToken: string, sessionId: string) =>
+  post<{ mediaItemsSet: boolean }>(`/google/sessions/${encodeURIComponent(sessionId)}/status`, accessToken, { googleToken });
+/** Start copying the picked items into a folder; returns a job to watch. */
+export const startGoogleImport = (accessToken: string, googleToken: string, sessionId: string, parentId: string | null) =>
+  post<{ jobId: string; total: number }>("/google/import", accessToken, { googleToken, sessionId, parentId });
+export const googleImportProgress = (accessToken: string, jobId: string) => call<ImportProgress>(`/google/import/${jobId}`, accessToken);

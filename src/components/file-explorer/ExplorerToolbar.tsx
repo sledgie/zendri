@@ -19,6 +19,7 @@ import {
   SquareCheck,
   Trash2,
   Upload,
+  Images,
   FolderInput,
   type LucideIcon,
 } from "lucide-react";
@@ -84,6 +85,7 @@ export function ExplorerToolbar({ visibleIds }: { visibleIds: string[] }) {
               { label: "Text file", icon: FilePlus2, onSelect: () => app.createFile("txt") },
               "divider",
               { label: "Upload files…", icon: Upload, onSelect: () => app.openDialog({ type: "upload" }) },
+              { label: "Import from Google Photos…", icon: Images, onSelect: () => app.openDialog({ type: "googleImport" }) },
             ]}
           />
         )}

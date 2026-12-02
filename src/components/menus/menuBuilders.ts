@@ -17,6 +17,7 @@ import {
   StarOff,
   Trash2,
   Upload,
+  Images,
   FilePlus2,
   type LucideIcon,
 } from "lucide-react";
@@ -86,5 +87,6 @@ export function backgroundEntries(app: A): MenuEntry[] {
     { label: "New folder", icon: FolderPlus, onSelect: () => app.openDialog({ type: "newFolder" }) },
     { label: "New document", icon: FilePlus2, onSelect: () => app.createFile("docx") },
     { label: "Upload files…", icon: Upload, onSelect: () => app.openDialog({ type: "upload" }) },
+    { label: "Import from Google Photos…", icon: Images, onSelect: () => app.openDialog({ type: "googleImport" }) },
   ];
 }

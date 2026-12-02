@@ -4,6 +4,7 @@ import { ShareDialog } from "./ShareDialog";
 import { MoveToDialog } from "./MoveToDialog";
 import { PropertiesDialog } from "./PropertiesDialog";
 import { UploadDialog } from "./UploadDialog";
+import { GoogleImportDialog } from "./GoogleImportDialog";
 import { PreviewDialog } from "./PreviewDialog";
 
 export function DialogHost() {
@@ -24,6 +25,8 @@ export function DialogHost() {
       return <PropertiesDialog key={dialog.id} id={dialog.id} />;
     case "upload":
       return <UploadDialog initial={dialog.initial} />;
+    case "googleImport":
+      return <GoogleImportDialog />;
     case "preview":
       return <PreviewDialog id={dialog.id} />;
     case "confirm":

@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { AppProvider, useApp } from "./state/AppContext";
-import { agentConfigured, ensureFamilyFolder } from "./lib/agent";
+import { agentConfigured, ensureFamilyFolder, googleImportProgress } from "./lib/agent";
+import { activeImports, untrackImport, updateImport, useActiveImportCount } from "./lib/imports";
 import { toFileItem, type DbFile } from "./lib/files";
 import { supabase } from "./lib/supabase";
 import { useFamily } from "./state/FamilyContext";
@@ -55,6 +56,7 @@ function AuthGate() {
     <FamilyProvider>
       <FamilyFolderSync />
       <FilesLoader />
+      <ImportWatcher />
       <AppShell />
     </FamilyProvider>
   );
@@ -65,6 +67,47 @@ function AuthGate() {
  * (uploads from a phone, another member's edits) and reloads whenever the tab comes back
  * into view or the connection returns, in case a live update was missed.
  */
+/**
+ * Keeps checking Google Photos imports while HOMEROOM is open (each check also gives the
+ * home PC a fresh sign-in token so it can keep storing files), and announces when one ends.
+ */
+function ImportWatcher() {
+  const { toast, refreshFiles } = useApp();
+  const { reloadStorage } = useFamily();
+  const count = useActiveImportCount();
+  useEffect(() => {
+    if (!count) return;
+    let stopped = false;
+    const tick = async () => {
+      const { data } = await supabase.auth.getSession();
+      const token = data.session?.access_token;
+      if (!token) return;
+      for (const id of activeImports()) {
+        try {
+          const p = await googleImportProgress(token, id);
+          updateImport(id, p);
+          if (p.finished) {
+            reloadStorage();
+            void refreshFiles().catch(() => {});
+            const parts = [`${p.imported} copied`, p.skipped && `${p.skipped} already there`, p.failed.length && `${p.failed.length} failed`].filter(Boolean).join(", ");
+            toast(p.error ? `Google Photos import stopped (${parts}): ${p.error}` : `Google Photos import finished: ${parts}`, p.error || p.failed.length ? "error" : "success");
+          }
+        } catch (e) {
+          // 404: the PC restarted or the job is long gone; stop watching it.
+          if (e instanceof Error && /not found/i.test(e.message)) untrackImport(id);
+        }
+      }
+    };
+    const timer = setInterval(() => !stopped && void tick(), 2000);
+    void tick();
+    return () => {
+      stopped = true;
+      clearInterval(timer);
+    };
+  }, [count, toast, refreshFiles, reloadStorage]);
+  return null;
+}
+
 function FilesLoader() {
   const { profile } = useAuth();
   const { refreshFiles, syncFiles, toast } = useApp();

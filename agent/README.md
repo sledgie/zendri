@@ -26,6 +26,10 @@ npm start              # http://localhost:8787
 | `POST /files/:id/trash` | Moves to the Recycle Bin: the item goes to `<Family>\.recycle\<id>` on disk |
 | `POST /files/:id/restore` | Puts it back where it was (or at the top of the owner's files if that folder is gone) |
 | `POST /files/:id/purge` | Deletes permanently, from Supabase and disk (Recycle Bin items only, owner only) |
+| `POST /google/sessions` | `{ googleToken }` → starts a Google Photos Picker session: `{ id, pickerUri, pollMs, timeoutMs }` |
+| `POST /google/sessions/:id/status` | `{ googleToken }` → `{ mediaItemsSet }` (has the user finished picking?) |
+| `POST /google/import` | `{ googleToken, sessionId, parentId }` → copies the picked items into the folder in the background: `{ jobId, total }`. Same name and size already in the folder = skipped |
+| `GET /google/import/:jobId` | Progress of an import (only for the person who started it; each check also refreshes the sign-in used to store files) |
 
 Disk layout: `<HOMEROOM_ROOT>\<Family>\<Member>\<folders…>`.
 
