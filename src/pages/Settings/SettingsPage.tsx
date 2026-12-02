@@ -44,7 +44,7 @@ const SECTIONS: { id: string; label: string; icon: LucideIcon }[] = [
   { id: "family", label: "Family Members", icon: Users },
   { id: "notifications", label: "Notifications", icon: Bell },
   { id: "security", label: "Security", icon: ShieldCheck },
-  { id: "about", label: "About HOMEROOM", icon: Info },
+  { id: "about", label: "About Zendri", icon: Info },
 ];
 
 function Card({ title, description, children }: { title?: string; description?: string; children: ReactNode }) {
@@ -165,7 +165,7 @@ function General() {
   return (
     <>
       <ProfileCard />
-      <Card title="Family space" description="How your HOMEROOM appears to everyone at home">
+      <Card title="Family space" description="How your Zendri appears to everyone at home">
         <FamilyNameRow />
         <Row title="Language">
           <Select defaultValue="en" className="w-[180px]"><option value="en">English (US)</option><option value="es">Español</option><option value="fr">Français</option><option value="de">Deutsch</option></Select>
@@ -178,14 +178,14 @@ function General() {
         <Row title="Default view" description="How My Files opens by default">
           <Segmented value={app.viewMode} onChange={app.setViewMode} options={[{ value: "grid", label: "Grid" }, { value: "list", label: "List" }]} />
         </Row>
-        <Row title="Open on start" description="The first screen when HOMEROOM launches">
+        <Row title="Open on start" description="The first screen when Zendri launches">
           <Select defaultValue="home" className="w-[160px]"><option value="home">Home</option><option value="files">My Files</option><option value="photos">Photos</option></Select>
         </Row>
         <Row title="Show file extensions"><Toggle {...t("extensions", "Show file extensions")} /></Row>
         <Row title="Confirm before deleting" description="Ask before moving items to the Recycle Bin"><Toggle {...t("confirm", "Confirm before deleting")} /></Row>
       </Card>
       <Card title="Startup &amp; sync">
-        <Row title="Launch HOMEROOM when I sign in to Windows"><Toggle {...t("startup", "Launch at sign-in")} /></Row>
+        <Row title="Launch Zendri when I sign in to Windows"><Toggle {...t("startup", "Launch at sign-in")} /></Row>
         <Row title="Keep files in sync" description="Changes from other devices appear automatically"><Toggle {...t("sync", "Keep files in sync")} /></Row>
       </Card>
     </>
@@ -230,7 +230,7 @@ function Appearance() {
   ];
   return (
     <>
-      <Card title="Theme" description="Choose how HOMEROOM looks. Light is the default.">
+      <Card title="Theme" description="Choose how Zendri looks. Light is the default.">
         <div className="flex gap-3 p-5">
           <ThemeCard mode="light" current={app.theme} onPick={app.setTheme} icon={Sun} label="Light" />
           <ThemeCard mode="dark" current={app.theme} onPick={app.setTheme} icon={Moon} label="Dark" />
@@ -295,7 +295,7 @@ function Storage() {
         ))}
       </Card>
       <Card title="Server &amp; cleanup">
-        <Row title="Home server" description="HOMEROOM-NAS · 4 TB mirrored drives"><Badge tone="ok"><span className="h-1.5 w-1.5 rounded-full bg-ok" /> Online</Badge></Row>
+        <Row title="Home server" description="Zendri-NAS · 4 TB mirrored drives"><Badge tone="ok"><span className="h-1.5 w-1.5 rounded-full bg-ok" /> Online</Badge></Row>
         <Row title="Recycle Bin" description={`${formatBytes(STORAGE.trash)} · ${app.trash.length} items waiting`}>
           <Button size="sm" icon={Trash2} onClick={() => app.openDialog({ type: "confirm", title: "Empty the Recycle Bin?", message: "All items will be permanently deleted.", confirmLabel: "Empty", danger: true, onConfirm: app.emptyTrash })} disabled={!app.trash.length}>Empty now</Button>
         </Row>
@@ -316,7 +316,7 @@ function Family() {
     app.openDialog({
       type: "confirm",
       title: `Remove ${name}?`,
-      message: `${name} will lose access to the family space, including files shared with them. Their own files stay in HOMEROOM (and on the drive) until you decide what to do with them.`,
+      message: `${name} will lose access to the family space, including files shared with them. Their own files stay in Zendri (and on the drive) until you decide what to do with them.`,
       confirmLabel: "Remove member",
       danger: true,
       onConfirm: () => {
@@ -376,7 +376,7 @@ function Notifications() {
   const t = useToggles({ email: true, push: true, desktop: true, shares: true, edits: true, comments: false, storage: true, weekly: true, quiet: false });
   return (
     <>
-      <Card title="Delivery" description="Where HOMEROOM can reach you">
+      <Card title="Delivery" description="Where Zendri can reach you">
         <Row title="Desktop notifications"><Toggle {...t("desktop", "Desktop notifications")} /></Row>
         <Row title="Phone notifications"><Toggle {...t("push", "Phone notifications")} /></Row>
         <Row title="Email"><Toggle {...t("email", "Email")} /></Row>
@@ -445,7 +445,7 @@ function About() {
         <div className="flex items-center gap-5 p-6">
           <LogoMark size={64} />
           <div>
-            <h3 className="text-[18px] font-bold tracking-[0.12em] text-ink">HOMEROOM</h3>
+            <h3 className="text-[18px] font-bold tracking-[0.12em] text-ink uppercase">Zendri</h3>
             <p className="text-[13px] text-ink-2">Your family cloud, kept at home.</p>
             <p className="mt-1.5 flex items-center gap-2 text-[12.5px] text-ink-3">Version 0.9.0 <Badge tone="brand">Design prototype</Badge></p>
           </div>

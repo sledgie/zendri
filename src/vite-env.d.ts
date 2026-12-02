@@ -3,7 +3,7 @@
 interface ImportMetaEnv {
   readonly VITE_SUPABASE_URL: string;
   readonly VITE_SUPABASE_PUBLISHABLE_KEY: string;
-  /** Where the HOMEROOM agent (the PC holding the files) is reachable. Optional. */
+  /** Where the Zendri agent (the PC holding the files) is reachable. Optional. */
   readonly VITE_HOMEROOM_AGENT_URL?: string;
   /** Google OAuth Web client ID (public) for the Google Photos import. */
   readonly VITE_GOOGLE_CLIENT_ID?: string;

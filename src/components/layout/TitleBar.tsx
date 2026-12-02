@@ -29,7 +29,7 @@ export function TitleBar() {
         setWindowState(maxed ? "normal" : "max");
       }}
     >
-      <button onClick={() => navigate({ page: "home" })} className="focus-ring w-[232px] shrink-0 rounded-lg text-left max-lg:w-auto" aria-label="HOMEROOM home">
+      <button onClick={() => navigate({ page: "home" })} className="focus-ring w-[232px] shrink-0 rounded-lg text-left max-lg:w-auto" aria-label="Zendri home">
         <Logo />
       </button>
       <div className="flex min-w-0 flex-1 justify-center px-4">

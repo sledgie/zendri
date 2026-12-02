@@ -98,7 +98,7 @@ export function HelpPopover() {
               className="!p-0"
               items={[
                 { label: "Getting started guide", icon: BookOpen, onSelect: () => app.toast("Opening the guide… (prototype)", "info") },
-                { label: "What's new in HOMEROOM", icon: Sparkles, onSelect: () => app.toast("You're on the latest design preview", "info") },
+                { label: "What's new in Zendri", icon: Sparkles, onSelect: () => app.toast("You're on the latest design preview", "info") },
                 { label: "Contact support", icon: LifeBuoy, onSelect: () => app.toast("Support isn't connected in the prototype", "info") },
               ]}
             />
@@ -170,7 +170,7 @@ export function AccountMenuContent({ close }: { close: () => void }) {
               onSelect: () =>
                 app.openDialog({
                   type: "confirm",
-                  title: "Sign out of HOMEROOM?",
+                  title: "Sign out of Zendri?",
                   message: "You'll need your email and password to sign back in.",
                   confirmLabel: "Sign out",
                   onConfirm: () => void signOut().catch(() => app.toast("Couldn't sign out. Please try again.", "error")),

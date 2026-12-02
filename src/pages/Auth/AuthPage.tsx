@@ -97,7 +97,7 @@ export default function AuthPage() {
         </Button>
       </form>
       <p className="mt-5 text-center text-[13px] text-ink-2">
-        {signingUp ? "Already have an account? " : "New to HOMEROOM? "}
+        {signingUp ? "Already have an account? " : "New to Zendri? "}
         <button type="button" onClick={() => switchMode(signingUp ? "signin" : "signup")} className="focus-ring rounded font-medium text-brand hover:underline">
           {signingUp ? "Sign in" : "Create an account"}
         </button>

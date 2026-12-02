@@ -12,7 +12,7 @@ export function AuthLayout({ title, subtitle, children }: { title: string; subti
         <div className="anim-fade w-full max-w-[400px] rounded-2xl bg-surface p-7 text-ink shadow-pop sm:p-8">
           <div className="mb-6 flex flex-col items-center text-center">
             <LogoMark size={44} />
-            <p className="mt-3 text-[12px] font-bold tracking-[0.16em] text-ink-2">HOMEROOM</p>
+            <p className="mt-3 text-[12px] font-bold tracking-[0.16em] text-ink-2 uppercase">Zendri</p>
             <h1 className="mt-3 text-xl font-semibold">{title}</h1>
             <p className="mt-1 text-[13.5px] text-ink-2">{subtitle}</p>
           </div>

@@ -3,9 +3,14 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>HOMEROOM — Family Cloud</title>
+    <title>Zendri — Family Cloud</title>
+    <meta name="application-name" content="Zendri" />
+    <meta name="description" content="Zendri is a private family cloud: store, share and import your family's photos and files on your own home computer." />
+    <meta property="og:site_name" content="Zendri" />
+    <meta property="og:title" content="Zendri — Family Cloud" />
+    <meta property="og:description" content="A private family cloud that keeps your family's photos and files on your own home computer." />
     <script>
-      // Hosts that send unknown paths to this page (Hostinger) would show HOMEROOM at
+      // Hosts that send unknown paths to this page (Hostinger) would show Zendri at
       // /phoneviewer; forward to the device viewer's own page instead.
       if (/\/phoneviewer\/?$/.test(location.pathname)) {
         location.replace(location.pathname.replace(/\/?$/, "/index.html") + location.search + location.hash);
@@ -21,7 +26,14 @@
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <!-- Shown until the app loads (and to crawlers that don't run JavaScript). -->
+      <main style="max-width:640px;margin:48px auto;padding:0 20px;font-family:system-ui,sans-serif;line-height:1.6">
+        <h1>Zendri</h1>
+        <p>Zendri is a private family cloud. Families store, share and preview their photos, videos and documents on their own home computer instead of a commercial cloud, and can copy photos they choose from Google Photos to their home drive.</p>
+        <p><a href="terms.html">Terms of Service</a> · <a href="privacy.html">Privacy Policy</a></p>
+      </main>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

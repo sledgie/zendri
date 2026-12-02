@@ -3,7 +3,7 @@ import type { ImportProgress } from "./agent";
 
 /**
  * Google Photos imports running on the home PC. The app keeps checking their progress for
- * as long as HOMEROOM is open (not just while the dialog is), because each check also hands
+ * as long as Zendri is open (not just while the dialog is), because each check also hands
  * the PC a fresh sign-in token for storing the files. Job ids survive a page reload.
  */
 const KEY = "homeroom.imports";

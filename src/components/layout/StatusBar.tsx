@@ -22,7 +22,7 @@ export function StatusBar() {
     left = pluralize(n, "item");
   } else if (loc.page === "trash") left = pluralize(trash.length, "item");
   else if (loc.page === "favorites") left = pluralize(files.filter((f) => f.starred).length, "favorite");
-  else left = "HOMEROOM Family Cloud";
+  else left = "Zendri Family Cloud";
 
   const sel = selection.map((id) => files.find((f) => f.id === id)).filter(Boolean) as typeof files;
   const selSize = sel.reduce((a, f) => a + f.size, 0);
