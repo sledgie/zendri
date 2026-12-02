@@ -3,3 +3,4 @@ dist/
 *.log
 .DS_Store
 ref/homeroom-cloud-ui-prototype.zip
+.env*.local
