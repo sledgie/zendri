@@ -1,7 +1,33 @@
 import type { Member, MemberId } from "../types";
 import { GB } from "../utils/format";
 
-export const CURRENT_USER: MemberId = "alex";
+/**
+ * The signed-in user's id. Starts as the sample user and is replaced with the real Supabase
+ * id once the family loads (see setFamilyRoster). An `export let`, so importers see updates.
+ */
+export let CURRENT_USER: MemberId = "alex";
+
+/** Real family members (from Supabase), consulted before the sample data below. */
+let roster: Member[] = [];
+
+/** Called by FamilyProvider whenever the family or the signed-in user changes. */
+export function setFamilyRoster(members: Member[], meId: string) {
+  roster = members;
+  CURRENT_USER = meId;
+}
+
+const UNKNOWN: Member = {
+  id: "unknown",
+  name: "Former member",
+  fullName: "Former member",
+  role: "",
+  email: "",
+  from: "#a3acbd",
+  to: "#7d879a",
+  status: "offline",
+  used: 0,
+  lastSeen: "",
+};
 
 export const MEMBERS: Member[] = [
   {
@@ -54,5 +80,5 @@ export const MEMBERS: Member[] = [
   },
 ];
 
-export const memberById = (id: string): Member => MEMBERS.find((m) => m.id === id) ?? MEMBERS[0];
+export const memberById = (id: string): Member => roster.find((m) => m.id === id) ?? MEMBERS.find((m) => m.id === id) ?? { ...UNKNOWN, id };
 export const memberName = (id: string) => memberById(id).name;

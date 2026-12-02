@@ -6,3 +6,4 @@ ref/homeroom-cloud-ui-prototype.zip
 .env*.local
 agent/.env
 agent/agent.log
+agent/.thumbs/

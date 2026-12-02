@@ -25,11 +25,11 @@ export default function RecycleBinPage() {
     app.openDialog({
       type: "confirm",
       title: `Permanently delete ${label}?`,
-      message: "This can't be undone. The files will be removed from HOMEROOM for everyone in your family.",
+      message: "This can't be undone. The files will be removed from HOMEROOM and from the home drive.",
       confirmLabel: "Delete permanently",
       danger: true,
       onConfirm: () => {
-        app.purgeItems(ids);
+        void app.purgeItems(ids);
         setSel([]);
       },
     });
@@ -38,17 +38,17 @@ export default function RecycleBinPage() {
     <div className="flex h-full flex-col bg-surface">
       <PageHeader
         title="Recycle Bin"
-        subtitle={trash.length ? `${pluralize(trash.length, "item")} · ${formatBytes(totalSize)} · automatically deleted after 30 days` : "Deleted items will appear here"}
+        subtitle={trash.length ? `${pluralize(trash.length, "item")} · ${formatBytes(totalSize)}` : "Deleted items will appear here"}
         icon={<span className="flex h-10 w-10 items-center justify-center rounded-xl bg-danger-soft text-danger"><Trash2 size={20} /></span>}
       >
         {valid.length > 0 ? (
           <>
-            <Button icon={RotateCcw} onClick={() => { valid.forEach((id) => app.restoreItem(id)); setSel([]); }}>Restore {valid.length}</Button>
+            <Button icon={RotateCcw} onClick={() => { valid.forEach((id) => void app.restoreItem(id)); setSel([]); }}>Restore {valid.length}</Button>
             <Button variant="danger" icon={XCircle} onClick={() => purge(valid, pluralize(valid.length, "item"))}>Delete {valid.length}</Button>
           </>
         ) : (
           <>
-            <Button icon={RotateCcw} disabled={!trash.length} onClick={() => app.openDialog({ type: "confirm", title: "Restore everything?", message: `All ${trash.length} items will return to their original locations.`, confirmLabel: "Restore all", onConfirm: () => [...trash].forEach((t) => app.restoreItem(t.file.id)) })}>
+            <Button icon={RotateCcw} disabled={!trash.length} onClick={() => app.openDialog({ type: "confirm", title: "Restore everything?", message: `All ${trash.length} items will return to their original locations.`, confirmLabel: "Restore all", onConfirm: () => [...trash].forEach((t) => void app.restoreItem(t.file.id)) })}>
               Restore all
             </Button>
             <Button variant="danger" icon={Trash2} disabled={!trash.length} onClick={() => app.openDialog({ type: "confirm", title: "Empty the Recycle Bin?", message: `${pluralize(trash.length, "item")} will be permanently deleted. This can't be undone.`, confirmLabel: "Empty Recycle Bin", danger: true, onConfirm: app.emptyTrash })}>

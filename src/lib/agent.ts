@@ -80,3 +80,45 @@ export function uploadFile(
     xhr.send(file);
   });
 }
+
+export interface FileLinks {
+  /** absolute URL to show the file inline (img/video/iframe src) */
+  url: string;
+  /** absolute URL that makes the browser save the file */
+  downloadUrl: string;
+}
+
+/** Short-lived (1 hour) links for reading a file from the home drive. */
+export async function getFileLinks(accessToken: string, fileId: string): Promise<FileLinks> {
+  const r = await call<{ url: string; downloadUrl: string }>(`/files/${fileId}/link`, accessToken, { method: "POST" });
+  return { url: `${AGENT_URL}${r.url}`, downloadUrl: `${AGENT_URL}${r.downloadUrl}` };
+}
+
+/** Links for many files at once; `thumbUrl` is set for images the agent can thumbnail. */
+export async function getFileLinksBatch(accessToken: string, ids: string[]): Promise<Record<string, FileLinks & { thumbUrl: string | null }>> {
+  const r = await call<{ links: Record<string, { url: string; downloadUrl: string; thumbUrl: string | null }> }>("/files/links", accessToken, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ ids }),
+  });
+  const out: Record<string, FileLinks & { thumbUrl: string | null }> = {};
+  for (const [id, l] of Object.entries(r.links)) {
+    out[id] = { url: `${AGENT_URL}${l.url}`, downloadUrl: `${AGENT_URL}${l.downloadUrl}`, thumbUrl: l.thumbUrl ? `${AGENT_URL}${l.thumbUrl}` : null };
+  }
+  return out;
+}
+
+const post = <T>(path: string, accessToken: string, body?: unknown) =>
+  call<T>(path, accessToken, {
+    method: "POST",
+    ...(body === undefined ? {} : { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
+  });
+
+/** Rename a file or folder (database + drive). Returns the updated row; the name may get " (2)". */
+export const renameItem = (accessToken: string, id: string, name: string) => post<DbFile>(`/files/${id}/rename`, accessToken, { name });
+/** Move to the Recycle Bin (with everything inside, for folders). */
+export const trashItem = (accessToken: string, id: string) => post<{ ok: true }>(`/files/${id}/trash`, accessToken);
+/** Bring back from the Recycle Bin. */
+export const restoreItem = (accessToken: string, id: string) => post<{ ok: true; name: string; parentId: string | null }>(`/files/${id}/restore`, accessToken);
+/** Delete permanently (only for items already in the Recycle Bin). */
+export const purgeItem = (accessToken: string, id: string) => post<{ ok: true }>(`/files/${id}/purge`, accessToken);

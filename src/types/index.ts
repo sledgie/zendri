@@ -1,5 +1,6 @@
 export type FileKind = "folder" | "pdf" | "xlsx" | "docx" | "pptx" | "txt" | "image" | "video" | "zip";
-export type MemberId = "alex" | "jamie" | "taylor" | "david";
+/** A family member's id: a Supabase user uuid (or a sample id like "alex" in leftover sample data). */
+export type MemberId = string;
 export type Role = "view" | "edit";
 export type TypeCategory = "folder" | "pdf" | "spreadsheet" | "document" | "image" | "video" | "archive";
 

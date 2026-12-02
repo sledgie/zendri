@@ -3,6 +3,7 @@ import { useState } from "react";
 import type { FileItem } from "../../types";
 import { cn } from "../../utils/cn";
 import { FileIcon } from "./FileIcon";
+import { useThumbUrl } from "../../lib/thumbs";
 
 interface Props {
   file: FileItem;
@@ -14,11 +15,13 @@ interface Props {
 
 export function FileThumb({ file, iconSize = 56, className, cover = true }: Props) {
   const [failed, setFailed] = useState(false);
-  const hasImage = cover && file.image && !failed && (file.kind === "image" || file.kind === "video");
+  const thumb = useThumbUrl(cover ? file : undefined);
+  const src = file.image ?? thumb;
+  const hasImage = cover && src && !failed && (file.kind === "image" || file.kind === "video");
   if (hasImage) {
     return (
       <div className={cn("relative h-full w-full overflow-hidden bg-sunken", className)}>
-        <img src={file.image} alt={file.name} loading="lazy" draggable={false} onError={() => setFailed(true)} className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105" />
+        <img src={src} alt={file.name} loading="lazy" draggable={false} onError={() => setFailed(true)} className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105" />
         {file.kind === "video" && (
           <span className="absolute inset-0 flex items-center justify-center bg-black/10">
             <span className="flex h-9 w-9 items-center justify-center rounded-full bg-white/90 text-slate-800 shadow-lift backdrop-blur">

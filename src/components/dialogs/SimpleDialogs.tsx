@@ -87,12 +87,27 @@ export function RenameDialog({ id }: { id: string }) {
   const app = useApp();
   const file = app.getFile(id);
   const [name, setName] = useState(file?.name ?? "");
+  const [busy, setBusy] = useState(false);
+  const [serverError, setServerError] = useState<string | null>(null);
   if (!file) return null;
-  const error = !name.trim() ? "Name can't be empty" : INVALID.test(name) ? 'Names can\'t contain \\ / : * ? " < > |' : null;
-  const submit = () => {
-    if (error) return;
-    app.renameFile(id, name);
-    app.closeDialog();
+  const error = !name.trim()
+    ? "Name can't be empty"
+    : INVALID.test(name)
+      ? 'Names can\'t contain \\ / : * ? " < > |'
+      : /[. ]$/.test(name)
+        ? "Names can't end with a dot or a space"
+        : null;
+  const submit = async () => {
+    if (error || busy) return;
+    setBusy(true);
+    setServerError(null);
+    try {
+      await app.renameFile(id, name);
+      app.closeDialog();
+    } catch (e) {
+      setServerError(errorMessage(e, "Couldn't rename. Please try again."));
+      setBusy(false);
+    }
   };
   return (
     <Modal
@@ -103,14 +118,14 @@ export function RenameDialog({ id }: { id: string }) {
       footer={
         <>
           <Button variant="ghost" onClick={app.closeDialog}>Cancel</Button>
-          <Button variant="primary" disabled={!!error} onClick={submit}>Rename</Button>
+          <Button variant="primary" disabled={!!error || busy} onClick={() => void submit()}>{busy ? "Renaming…" : "Rename"}</Button>
         </>
       }
     >
-      <form onSubmit={(e) => { e.preventDefault(); submit(); }} className="flex items-start gap-3 pt-2">
+      <form onSubmit={(e) => { e.preventDefault(); void submit(); }} className="flex items-start gap-3 pt-2">
         <FileIcon kind={file.kind} size={44} className="mt-0.5 shrink-0" />
         <div className="flex-1">
-          <NameField value={name} onChange={setName} error={error} selectBase={file.kind !== "folder"} />
+          <NameField value={name} onChange={(v) => { setName(v); setServerError(null); }} error={error ?? serverError} selectBase={file.kind !== "folder"} />
         </div>
       </form>
     </Modal>
@@ -125,7 +140,7 @@ export function DeleteDialog({ ids }: { ids: string[] }) {
   return (
     <Modal
       title={items.length === 1 ? `Delete “${items[0].name}”?` : `Delete ${pluralize(items.length, "item")}?`}
-      subtitle="Items move to the Recycle Bin for 30 days"
+      subtitle="Items move to the Recycle Bin until it is emptied"
       icon={Trash2}
       tone="danger"
       onClose={app.closeDialog}
@@ -137,7 +152,7 @@ export function DeleteDialog({ ids }: { ids: string[] }) {
             variant="danger"
             icon={Trash2}
             onClick={() => {
-              app.deleteFiles(ids);
+              void app.deleteFiles(ids);
               app.closeDialog();
             }}
           >

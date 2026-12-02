@@ -1,6 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useAuth } from "./AuthContext";
 import { supabase } from "../lib/supabase";
+import { setFamilyRoster } from "../data/members";
+import type { Member } from "../types";
 import { agentConfigured, getStorage, type DriveStorage } from "../lib/agent";
 import {
   loadFamily,
@@ -102,6 +104,26 @@ export function FamilyProvider({ children }: { children: ReactNode }) {
       is_organizer: listed?.is_organizer ?? family?.created_by === userId,
     };
   }, [profile, userId, members, session, family]);
+
+  // Make memberById()/memberName() and CURRENT_USER reflect the real family.
+  useMemo(() => {
+    if (!userId) return;
+    const toMember = (m: NonNullable<FamilyCtx["me"]> & { joined_at?: string }): Member => ({
+      id: m.id,
+      name: m.display_name || m.full_name.split(/\s+/)[0] || m.email.split("@")[0],
+      fullName: m.full_name || m.display_name || m.email,
+      role: m.role_title || (m.is_organizer ? "Family organizer" : "Family member"),
+      email: m.email,
+      from: m.avatar_from,
+      to: m.avatar_to,
+      status: m.id === userId ? "online" : "offline",
+      used: 0,
+      lastSeen: m.id === userId ? "Active now" : "",
+    });
+    const list = (members ?? []).map((m) => (m.id === userId && me ? toMember(me) : toMember(m)));
+    if (me && !list.some((m) => m.id === userId)) list.push(toMember(me));
+    setFamilyRoster(list, userId);
+  }, [members, me, userId]);
 
   const value = useMemo(
     () => ({

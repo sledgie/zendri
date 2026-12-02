@@ -2,6 +2,7 @@ import { FolderOpen, FolderPlus, Image, Upload, UserCog, Users } from "lucide-re
 import { useEffect, useMemo, useState } from "react";
 import { useApp } from "../../state/AppContext";
 import { useFamily } from "../../state/FamilyContext";
+import { supabase } from "../../lib/supabase";
 import { activityContext, activityVerb, loadActivity, type ActivityEntry } from "../../lib/activity";
 import { useStorageBreakdown } from "../../hooks/useStorageBreakdown";
 import { ProfileAvatar, personShortName } from "../../components/shared/ProfileAvatar";
@@ -21,16 +22,29 @@ function EmptyNote({ children }: { children: React.ReactNode }) {
 export default function HomePage() {
   const app = useApp();
   const { files, navigate } = app;
-  const { me, members } = useFamily();
+  const { me, members, family } = useFamily();
   const breakdown = useStorageBreakdown();
 
   const [activity, setActivity] = useState<ActivityEntry[] | null>(null);
   const [activityError, setActivityError] = useState<string | null>(null);
+  const familyId = family?.id;
   useEffect(() => {
-    loadActivity()
-      .then(setActivity)
-      .catch((e) => setActivityError(errorMessage(e, "Couldn't load family activity.")));
-  }, []);
+    const reload = () =>
+      loadActivity()
+        .then((a) => {
+          setActivity(a);
+          setActivityError(null);
+        })
+        .catch((e) => setActivityError(errorMessage(e, "Couldn't load family activity.")));
+    void reload();
+    if (!familyId) return;
+    // New entries from anyone in the family show up live.
+    const channel = supabase
+      .channel(`activity:${familyId}`)
+      .on("postgres_changes", { event: "INSERT", schema: "public", table: "activity", filter: `family_id=eq.${familyId}` }, () => void reload())
+      .subscribe();
+    return () => void supabase.removeChannel(channel);
+  }, [familyId]);
 
   const quick = useMemo(() => files.filter((f) => f.parentId === null && f.kind === "folder"), [files]);
   const recent = useMemo(

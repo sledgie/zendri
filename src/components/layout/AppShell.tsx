@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { Power } from "lucide-react";
 import { useApp } from "../../state/AppContext";
+import { useFamily } from "../../state/FamilyContext";
 import { TitleBar } from "./TitleBar";
 import { StatusBar } from "./StatusBar";
 import { Sidebar } from "../navigation/Sidebar";
@@ -26,6 +27,7 @@ const DETAIL_PAGES = ["files", "favorites", "recent", "member"];
 
 export function AppShell() {
   const app = useApp();
+  useFamily(); // subscribe: member names/avatars are read through memberById() below
   const { loc, windowState, setWindowState, detailsOpen } = app;
 
   useEffect(() => {

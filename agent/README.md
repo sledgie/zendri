@@ -18,6 +18,14 @@ npm start              # http://localhost:8787
 | `POST /files?name=…&parentId=…` | Raw file as the body. Streamed to a hidden `.part` file, then recorded in Supabase and renamed into place; returns the new `files` row. Refuses if it would leave under 1 GB free |
 | `POST /folders` | `{ name, parentId }` → creates the folder in Supabase and on disk; returns the new `files` row |
 | `POST /family/ensure` | Creates the caller's family folder if it doesn't exist yet; returns `{ folder, created }` |
+| `POST /files/:id/link` | Signed links (valid 1 hour) to view, download and thumbnail a file: `{ url, downloadUrl, thumbUrl }` |
+| `POST /files/links` | `{ ids }` → the same links for up to 60 files at once (grid thumbnails) |
+| `GET /content/:token/:name` | The file itself (supports Range for video seeking; `?download=1` saves it) |
+| `GET /thumb/:token/:name` | A 400px WebP thumbnail of an image, cached in `agent/.thumbs` |
+| `POST /files/:id/rename` | `{ name }` → renames in Supabase and on disk (adds " (2)" if the name is taken) |
+| `POST /files/:id/trash` | Moves to the Recycle Bin: the item goes to `<Family>\.recycle\<id>` on disk |
+| `POST /files/:id/restore` | Puts it back where it was (or at the top of the owner's files if that folder is gone) |
+| `POST /files/:id/purge` | Deletes permanently, from Supabase and disk (Recycle Bin items only, owner only) |
 
 Disk layout: `<HOMEROOM_ROOT>\<Family>\<Member>\<folders…>`.
 

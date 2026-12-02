@@ -1,7 +1,9 @@
 import { useEffect } from "react";
 import { AppProvider, useApp } from "./state/AppContext";
 import { agentConfigured, ensureFamilyFolder } from "./lib/agent";
-import { loadFiles } from "./lib/files";
+import { toFileItem, type DbFile } from "./lib/files";
+import { supabase } from "./lib/supabase";
+import { useFamily } from "./state/FamilyContext";
 import { AuthProvider, useAuth } from "./state/AuthContext";
 import { FamilyProvider } from "./state/FamilyContext";
 import { AppShell } from "./components/layout/AppShell";
@@ -58,25 +60,70 @@ function AuthGate() {
   );
 }
 
-/** Loads the signed-in user's files from Supabase into the app. */
+/**
+ * Keeps the file list in sync with Supabase: loads it once, then applies live changes
+ * (uploads from a phone, another member's edits) and reloads whenever the tab comes back
+ * into view or the connection returns, in case a live update was missed.
+ */
 function FilesLoader() {
   const { profile } = useAuth();
-  const { replaceFiles, toast } = useApp();
+  const { refreshFiles, syncFiles, toast } = useApp();
+  const { reloadStorage } = useFamily();
   const familyId = profile?.family_id;
 
   useEffect(() => {
     if (!familyId) return;
     let cancelled = false;
-    loadFiles()
-      .then((files) => !cancelled && replaceFiles(files))
-      .catch((e) => {
-        console.error("Loading files failed", e);
-        if (!cancelled) toast("Couldn't load your files. Try reloading the page.", "error");
-      });
+    let storageTimer: ReturnType<typeof setTimeout> | undefined;
+    let trashTimer: ReturnType<typeof setTimeout> | undefined;
+    const refreshStorageSoon = () => {
+      clearTimeout(storageTimer);
+      storageTimer = setTimeout(reloadStorage, 1500);
+    };
+    // Deletes/restores elsewhere change the Recycle Bin too: reload it (and the list) shortly after.
+    const refreshAllSoon = () => {
+      clearTimeout(trashTimer);
+      trashTimer = setTimeout(() => !cancelled && void refreshFiles().catch(() => {}), 800);
+    };
+
+    const reload = (initial = false) =>
+      refreshFiles()
+        .catch((e) => {
+          console.error("Loading files failed", e);
+          if (!cancelled && initial) toast("Couldn't load your files. Try reloading the page.", "error");
+        });
+    void reload(true);
+
+    const channel = supabase
+      .channel(`files:${familyId}`)
+      .on("postgres_changes", { event: "*", schema: "public", table: "files", filter: `family_id=eq.${familyId}` }, (change) => {
+        if (change.eventType === "DELETE") {
+          syncFiles({ removeIds: [(change.old as { id: string }).id] });
+        } else {
+          const row = change.new as DbFile;
+          if (row.deleted_at) syncFiles({ removeIds: [row.id] });
+          else syncFiles({ upsert: [toFileItem(row)] });
+        }
+        // Deletes and restores also change the Recycle Bin, which live updates don't cover
+        // (they don't say what a row looked like before), so reload shortly after any change.
+        if (change.eventType !== "INSERT") refreshAllSoon();
+        refreshStorageSoon();
+      })
+      .subscribe();
+
+    const onVisible = () => document.visibilityState === "visible" && void reload();
+    const onOnline = () => void reload();
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("online", onOnline);
     return () => {
       cancelled = true;
+      clearTimeout(storageTimer);
+      clearTimeout(trashTimer);
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("online", onOnline);
+      void supabase.removeChannel(channel);
     };
-  }, [familyId, replaceFiles, toast]);
+  }, [familyId, refreshFiles, syncFiles, toast, reloadStorage]);
 
   return null;
 }

@@ -8,11 +8,13 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { createClient } from "@supabase/supabase-js";
 import path from "node:path";
-import { createWriteStream, watch } from "node:fs";
+import { createReadStream, createWriteStream, watch } from "node:fs";
 import { mkdir, readdir, rename, rm, stat, statfs } from "node:fs/promises";
 import { pipeline } from "node:stream/promises";
 import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
+import { contentType, LINK_TTL_SECONDS, makeLinkToken, readLinkToken } from "./links.ts";
+import { canThumbnail, thumbnailFor } from "./thumbs.ts";
 import { ensureFamilyFolder, ensureMemberFolder, inside, kindFromName, nameProblem, serialized, uniqueName } from "./folders.ts";
 
 function required(name: string): string {
@@ -45,8 +47,9 @@ function cors(req: IncomingMessage, res: ServerResponse) {
   if (origin && ALLOWED.has(origin)) {
     res.setHeader("Access-Control-Allow-Origin", origin);
     res.setHeader("Vary", "Origin");
-    res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
-    res.setHeader("Access-Control-Allow-Headers", "Authorization, Content-Type");
+    res.setHeader("Access-Control-Allow-Methods", "GET, HEAD, POST, OPTIONS");
+    res.setHeader("Access-Control-Allow-Headers", "Authorization, Content-Type, Range");
+    res.setHeader("Access-Control-Expose-Headers", "Content-Range, Content-Length, Content-Disposition");
     // Chrome's Private Network Access: lets the https site reach this local server.
     res.setHeader("Access-Control-Allow-Private-Network", "true");
     res.setHeader("Access-Control-Max-Age", "600");
@@ -112,19 +115,253 @@ async function memberDir(c: Caller, userId: string) {
   return inside(famDir, folder);
 }
 
-/** Absolute path on disk of an existing folder row, built from its ancestors' names. */
-async function folderPath(c: Caller, folderId: string) {
-  const { data: chain, error } = await c.db.rpc("file_ancestry", { fid: folderId });
+/**
+ * Absolute path on disk of an existing file or folder, built from its ancestors' names.
+ * Only works for items the caller can see (file_ancestry checks RLS visibility).
+ */
+async function nodePath(c: Caller, id: string, want: "folder" | "file" | "any") {
+  const { data: chain, error } = await c.db.rpc("file_ancestry", { fid: id });
   if (error) throw new Error(`Ancestry lookup failed: ${error.message}`);
   const rows = (chain ?? []) as { parent_id: string | null; name: string; kind: string; owner_id: string; deleted_at: string | null }[];
-  if (!rows.length) throw new HttpError(404, "Folder not found");
+  const noun = want === "folder" ? "Folder" : want === "file" ? "File" : "Item";
+  if (!rows.length) throw new HttpError(404, `${noun} not found`);
   const [self] = rows;
   const top = rows[rows.length - 1];
-  if (self.kind !== "folder") throw new HttpError(400, "Not a folder");
-  if (rows.some((r) => r.deleted_at)) throw new HttpError(409, "That folder is in the Recycle Bin");
+  if (want !== "any" && (self.kind === "folder") !== (want === "folder")) throw new HttpError(400, want === "folder" ? "Not a folder" : "That's a folder");
+  if (rows.some((r) => r.deleted_at)) throw new HttpError(409, `That ${noun.toLowerCase()} is in the Recycle Bin`);
   if (top.parent_id !== null) throw new Error("Folder chain is incomplete");
   const names = rows.map((r) => r.name).reverse(); // root … self
-  return inside(await memberDir(c, top.owner_id), ...names);
+  return { full: inside(await memberDir(c, top.owner_id), ...names), name: self.name, kind: self.kind, parentId: self.parent_id };
+}
+
+const folderPath = async (c: Caller, folderId: string) => (await nodePath(c, folderId, "folder")).full;
+
+/** POST /files/:id/link — signed, short-lived URL paths for reading the file (and its thumbnail). */
+async function fileLink(c: Caller, fileId: string) {
+  const { full, name } = await nodePath(c, fileId, "file");
+  const token = makeLinkToken(path.relative(ROOT, full));
+  const file = encodeURIComponent(name);
+  const href = `/content/${token}/${file}`;
+  return {
+    url: href,
+    downloadUrl: `${href}?download=1`,
+    thumbUrl: canThumbnail(name) ? `/thumb/${token}/${file}` : null,
+    expiresIn: LINK_TTL_SECONDS,
+  };
+}
+
+/** POST /files/links { ids } — links for many files at once (used for grid thumbnails). */
+async function fileLinks(c: Caller, body: Record<string, unknown>) {
+  const ids = Array.isArray(body.ids) ? body.ids.filter((x): x is string => typeof x === "string").slice(0, 60) : [];
+  const out: Record<string, Awaited<ReturnType<typeof fileLink>>> = {};
+  for (const id of ids) {
+    try {
+      out[id] = await fileLink(c, id);
+    } catch {
+      /* not visible / missing / a folder: just leave it out */
+    }
+  }
+  return { links: out };
+}
+
+/** GET /thumb/:token/:name — a small WebP preview of an image file. */
+async function serveThumb(res: ServerResponse, token: string) {
+  const rel = readLinkToken(token);
+  if (!rel) throw new HttpError(403, "This link has expired");
+  const full = inside(ROOT, ...rel.split(path.sep));
+  if (!canThumbnail(full)) throw new HttpError(415, "No thumbnail for this file type");
+  let thumb: string;
+  try {
+    thumb = await thumbnailFor(full);
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") throw new HttpError(404, "File not found on the home drive");
+    console.error(`Thumbnail failed for ${rel}:`, e);
+    throw new HttpError(422, "Couldn't make a thumbnail for this image");
+  }
+  const info = await stat(thumb);
+  res.writeHead(200, { "Content-Type": "image/webp", "Content-Length": info.size, "Cache-Control": "private, max-age=86400" });
+  await pipeline(createReadStream(thumb), res).catch(() => {});
+}
+
+/* ─────────────── Rename, Recycle Bin ─────────────── */
+
+type Row = { id: string; name: string; kind: string; parent_id: string | null; deleted_at: string | null; trashed_with: string | null; owner_id: string };
+
+async function getRow(c: Caller, id: string): Promise<Row> {
+  const { data, error } = await c.db.from("files").select("id, name, kind, parent_id, deleted_at, trashed_with, owner_id").eq("id", id).maybeSingle();
+  if (error) throw new Error(`Lookup failed: ${error.message}`);
+  if (!data) throw new HttpError(404, "Item not found");
+  return data as Row;
+}
+
+/** Names already used in a folder (database + disk), for picking a free name. */
+async function takenNames(c: Caller, parentId: string | null, ownerId: string, dir: string, exceptId?: string) {
+  let q = c.db.from("files").select("id, name").is("deleted_at", null);
+  q = parentId ? q.eq("parent_id", parentId) : q.is("parent_id", null).eq("owner_id", ownerId);
+  const { data, error } = await q;
+  if (error) throw new Error(`Sibling lookup failed: ${error.message}`);
+  const onDisk = await readdir(dir).catch(() => [] as string[]);
+  return [...data.filter((r) => r.id !== exceptId).map((r) => r.name), ...onDisk];
+}
+
+/** Where deleted items wait on disk: <family>\.recycle\<item id>. */
+async function recyclePath(c: Caller, id: string) {
+  return inside(await familyDir(c), ".recycle", id);
+}
+
+function diskError(e: unknown, what: string): never {
+  const code = (e as NodeJS.ErrnoException).code;
+  if (code === "EBUSY" || code === "EPERM" || code === "EACCES") throw new HttpError(409, `Couldn't ${what}: a file is open in another program on the home PC.`);
+  throw e;
+}
+
+/** POST /files/:id/rename { name } */
+async function renameItem(c: Caller, id: string, body: Record<string, unknown>) {
+  const requested = typeof body.name === "string" ? body.name.trim() : "";
+  const problem = nameProblem(requested);
+  if (problem) throw new HttpError(400, problem);
+
+  return serialized(`folders:${c.family.id}`, async () => {
+    const node = await nodePath(c, id, "any");
+    if (requested === node.name) return await getRow(c, id);
+    const row = await getRow(c, id);
+    const dir = path.dirname(node.full);
+    const taken = (await takenNames(c, row.parent_id, row.owner_id, dir, id)).filter((n) => n.toLowerCase() !== node.name.toLowerCase());
+    const name = uniqueName(requested, taken, row.kind !== "folder");
+
+    const patch: Record<string, string> = { name };
+    if (row.kind !== "folder") patch.kind = kindFromName(name);
+    const { data: updated, error } = await c.db.from("files").update(patch).eq("id", id).select().single();
+    if (error) {
+      if (error.code === "42501" || error.code === "PGRST116") throw new HttpError(403, "You can't rename this");
+      throw new Error(`Rename failed: ${error.message}`);
+    }
+    try {
+      await rename(node.full, inside(dir, name));
+    } catch (e) {
+      await c.db.from("files").update({ name: row.name, kind: row.kind }).eq("id", id);
+      diskError(e, "rename it");
+    }
+    console.log(`Renamed ${path.relative(ROOT, node.full)} -> ${name} (by ${c.user.email})`);
+    return updated;
+  });
+}
+
+/** POST /files/:id/trash — move to the Recycle Bin (database + disk). */
+async function trashItem(c: Caller, id: string) {
+  return serialized(`folders:${c.family.id}`, async () => {
+    const node = await nodePath(c, id, "any");
+    const bin = await recyclePath(c, id);
+    await mkdir(path.dirname(bin), { recursive: true });
+    try {
+      await rename(node.full, bin);
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== "ENOENT") diskError(e, "delete it");
+      // Missing on disk already: just record the deletion.
+    }
+    const { error } = await c.db.rpc("trash_file", { fid: id });
+    if (error) {
+      await rename(bin, node.full).catch(() => {});
+      throw new HttpError(403, `Couldn't delete: ${error.message}`);
+    }
+    console.log(`Deleted ${path.relative(ROOT, node.full)} (by ${c.user.email})`);
+    return { ok: true };
+  });
+}
+
+/** POST /files/:id/restore — back to where it was (or the top of My Files if that folder is gone). */
+async function restoreItem(c: Caller, id: string) {
+  return serialized(`folders:${c.family.id}`, async () => {
+    const row = await getRow(c, id);
+    if (!row.deleted_at || row.trashed_with) throw new HttpError(409, "That item isn't in the Recycle Bin");
+
+    // Original folder still there (and not deleted)? Otherwise restore to the top level.
+    let parentId = row.parent_id;
+    if (parentId) {
+      const { data: parent } = await c.db.from("files").select("id, deleted_at").eq("id", parentId).maybeSingle();
+      if (!parent || parent.deleted_at) parentId = null;
+    }
+    const parentDir = parentId ? await folderPath(c, parentId) : await memberDir(c, row.owner_id);
+    await mkdir(parentDir, { recursive: true });
+    const name = uniqueName(row.name, await takenNames(c, parentId, row.owner_id, parentDir, id), row.kind !== "folder");
+
+    const { error } = await c.db.rpc("restore_file", { fid: id, new_parent: parentId, new_name: name });
+    if (error) throw new HttpError(403, `Couldn't restore: ${error.message}`);
+
+    const bin = await recyclePath(c, id);
+    const dest = inside(parentDir, name);
+    try {
+      await rename(bin, dest);
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === "ENOENT") {
+        if (row.kind === "folder") await mkdir(dest, { recursive: true }); // nothing on disk to bring back
+      } else {
+        await c.db.rpc("trash_file", { fid: id });
+        diskError(e, "restore it");
+      }
+    }
+    console.log(`Restored ${path.relative(ROOT, dest)} (by ${c.user.email})`);
+    return { ok: true, name, parentId };
+  });
+}
+
+/** POST /files/:id/purge — delete permanently (must already be in the Recycle Bin). */
+async function purgeItem(c: Caller, id: string) {
+  return serialized(`folders:${c.family.id}`, async () => {
+    const row = await getRow(c, id);
+    if (!row.deleted_at || row.trashed_with) throw new HttpError(409, "Only items in the Recycle Bin can be deleted permanently");
+    const { data: gone, error } = await c.db.from("files").delete().eq("id", id).select("id");
+    if (error) throw new Error(`Delete failed: ${error.message}`);
+    if (!gone?.length) throw new HttpError(403, "Only the owner can delete this permanently");
+    await rm(await recyclePath(c, id), { recursive: true, force: true }).catch((e) => console.error(`Couldn't remove ${id} from disk:`, e));
+    console.log(`Permanently deleted "${row.name}" (by ${c.user.email})`);
+    return { ok: true };
+  });
+}
+
+/** GET /content/:token/:name — stream a file (with Range support, so videos can seek). */
+async function serveContent(req: IncomingMessage, res: ServerResponse, token: string, url: URL) {
+  const rel = readLinkToken(token);
+  if (!rel) throw new HttpError(403, "This link has expired. Open the file again.");
+  const full = inside(ROOT, ...rel.split(path.sep));
+  const info = await stat(full).catch(() => null);
+  if (!info?.isFile()) throw new HttpError(404, "File not found on the home drive");
+
+  const name = path.basename(full);
+  const disposition = url.searchParams.has("download") ? "attachment" : "inline";
+  const headers: Record<string, string | number> = {
+    "Content-Type": contentType(name),
+    "Accept-Ranges": "bytes",
+    "Cache-Control": "private, max-age=3600",
+    "Content-Disposition": `${disposition}; filename*=UTF-8''${encodeURIComponent(name)}`,
+    "X-Content-Type-Options": "nosniff",
+  };
+
+  let start = 0;
+  let end = info.size - 1;
+  const range = req.headers.range?.match(/^bytes=(\d*)-(\d*)$/);
+  if (range && info.size > 0 && (range[1] || range[2])) {
+    if (range[1]) {
+      start = Number(range[1]);
+      if (range[2]) end = Math.min(Number(range[2]), info.size - 1);
+    } else {
+      start = Math.max(0, info.size - Number(range[2])); // "bytes=-500": the last 500 bytes
+    }
+    if (start > end || start >= info.size) {
+      res.writeHead(416, { "Content-Range": `bytes */${info.size}` }).end();
+      return;
+    }
+    res.writeHead(206, { ...headers, "Content-Range": `bytes ${start}-${end}/${info.size}`, "Content-Length": end - start + 1 });
+  } else {
+    res.writeHead(200, { ...headers, "Content-Length": info.size });
+  }
+  if (req.method === "HEAD" || info.size === 0) {
+    res.end();
+    return;
+  }
+  await pipeline(createReadStream(full, { start, end }), res).catch(() => {
+    /* viewer closed the connection (e.g. skipped ahead in a video) */
+  });
 }
 
 /** POST /folders { name, parentId } — create a folder in the database and on disk. */
@@ -244,6 +481,28 @@ const server = createServer(async (req, res) => {
       await caller(req); // signed-in family members only
       const st = await statfs(ROOT);
       return send(res, 200, { total: st.blocks * st.bsize, free: st.bavail * st.bsize });
+    }
+    const content = url.pathname.match(/^\/content\/([^/]+)\/[^/]*$/);
+    if ((req.method === "GET" || req.method === "HEAD") && content) {
+      return await serveContent(req, res, content[1], url);
+    }
+    const thumb = url.pathname.match(/^\/thumb\/([^/]+)\/[^/]*$/);
+    if (req.method === "GET" && thumb) {
+      return await serveThumb(res, thumb[1]);
+    }
+    if (req.method === "POST" && url.pathname === "/files/links") {
+      const c = await caller(req);
+      return send(res, 200, await fileLinks(c, await readJson(req)));
+    }
+    const op = url.pathname.match(/^\/files\/([0-9a-f-]{36})\/(link|rename|trash|restore|purge)$/);
+    if (req.method === "POST" && op) {
+      const c = await caller(req);
+      const [, id, action] = op;
+      if (action === "link") return send(res, 200, await fileLink(c, id));
+      if (action === "rename") return send(res, 200, await renameItem(c, id, await readJson(req)));
+      if (action === "trash") return send(res, 200, await trashItem(c, id));
+      if (action === "restore") return send(res, 200, await restoreItem(c, id));
+      return send(res, 200, await purgeItem(c, id));
     }
     if (req.method === "POST" && url.pathname === "/files") {
       const c = await caller(req);

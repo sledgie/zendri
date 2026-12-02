@@ -13,11 +13,18 @@ import type {
   FileLink,
 } from "../types";
 import { supabase } from "../lib/supabase";
-import { createFolder as agentCreateFolder } from "../lib/agent";
-import { toFileItem } from "../lib/files";
+import {
+  createFolder as agentCreateFolder,
+  getFileLinks,
+  purgeItem as agentPurge,
+  renameItem as agentRename,
+  restoreItem as agentRestore,
+  trashItem as agentTrash,
+} from "../lib/agent";
+import { loadFiles, loadTrash, toFileItem } from "../lib/files";
 import { RECENT_SEARCHES_INIT } from "../data/misc";
 import { CURRENT_USER } from "../data/members";
-import { ancestorsOf, descendantsOf, kindFromName, pathString } from "../utils/format";
+import { ancestorsOf, descendantsOf } from "../utils/format";
 
 export type DialogState =
   | { type: "newFolder" }
@@ -107,12 +114,18 @@ interface Ctx {
   createFolder: (name: string, parentId?: string | null) => Promise<void>;
   /** Replace the file list with what the server returned. */
   replaceFiles: (files: FileItem[]) => void;
+  /** Apply changes made elsewhere (another device, another member) without touching the selection. */
+  syncFiles: (changes: { upsert?: FileItem[]; removeIds?: string[] }) => void;
   createFile: (kind: FileKind, parentId?: string | null) => void;
-  renameFile: (id: string, name: string) => void;
-  deleteFiles: (ids: string[]) => void;
-  restoreItem: (id: string) => void;
-  purgeItems: (ids: string[]) => void;
+  /** Rename on the server; rejects with a readable error (the dialog shows it). */
+  renameFile: (id: string, name: string) => Promise<void>;
+  /** Move to the Recycle Bin on the server (errors are shown as toasts). */
+  deleteFiles: (ids: string[]) => Promise<void>;
+  restoreItem: (id: string) => Promise<void>;
+  purgeItems: (ids: string[]) => Promise<void>;
   emptyTrash: () => void;
+  /** Reload files and the Recycle Bin from the server. */
+  refreshFiles: () => Promise<void>;
   moveFiles: (ids: string[], destId: string | null) => void;
   copyToClipboard: (ids: string[], mode: "copy" | "cut") => void;
   paste: (destId?: string | null) => void;
@@ -337,7 +350,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const replaceFiles = useCallback((next: FileItem[]) => {
     setFiles(next);
-    setSelectionState([]);
+    // Keep whatever is still there selected (this also runs on background refreshes).
+    const ids = new Set(next.map((f) => f.id));
+    setSelectionState((sel) => sel.filter((id) => ids.has(id)));
+  }, []);
+
+  const syncFiles = useCallback<Ctx["syncFiles"]>(({ upsert = [], removeIds = [] }) => {
+    if (!upsert.length && !removeIds.length) return;
+    const gone = new Set([...removeIds, ...upsert.map((f) => f.id)]);
+    setFiles((fs) => [...fs.filter((f) => !gone.has(f.id)), ...upsert]);
+    if (removeIds.length) setSelectionState((sel) => sel.filter((id) => !removeIds.includes(id)));
   }, []);
 
   const createFile = useCallback<Ctx["createFile"]>(
@@ -352,78 +374,99 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [blank, currentFolderId, toast]
   );
 
+  /* ---------- server-backed file operations ---------- */
+  const token = useCallback(async () => {
+    const { data } = await supabase.auth.getSession();
+    if (!data.session) throw new Error("You're signed out. Please sign in again.");
+    return data.session.access_token;
+  }, []);
+
+  /** Reload files and the Recycle Bin from the database. */
+  const refreshFiles = useCallback(async () => {
+    const live = await loadFiles();
+    const bin = await loadTrash(live);
+    setFiles(live);
+    setTrash(bin);
+    const ids = new Set(live.map((f) => f.id));
+    setSelectionState((sel) => sel.filter((id) => ids.has(id)));
+  }, []);
+
   const renameFile = useCallback<Ctx["renameFile"]>(
-    (id, name) => {
+    async (id, name) => {
       const f = filesRef.current.find((x) => x.id === id);
       const clean = name.trim();
       if (!f || !clean || clean === f.name) return;
-      const final = uniqueName(f.parentId, clean, id);
-      setFiles((fs) => fs.map((x) => (x.id === id ? { ...x, name: final, kind: x.kind === "folder" || !final.includes(".") ? x.kind : kindFromName(final), modified: new Date().toISOString() } : x)));
-      toast(`Renamed to "${final}"`);
+      const row = await agentRename(await token(), id, clean);
+      const updated = toFileItem(row);
+      setFiles((fs) => fs.map((x) => (x.id === id ? { ...x, ...updated, starred: x.starred, shares: x.shares } : x)));
+      toast(`Renamed to "${updated.name}"`);
     },
-    [toast, uniqueName]
+    [toast, token]
   );
 
   const restoreItem = useCallback<Ctx["restoreItem"]>(
-    (id) => {
-      const t = trashRef.current.find((x) => x.file.id === id);
-      if (!t) return;
-      const parentExists = t.originalParentId === null || filesRef.current.some((f) => f.id === t.originalParentId);
-      const parentId = parentExists ? t.originalParentId : null;
-      const restored = { ...t.file, parentId, name: uniqueName(parentId, t.file.name) };
-      setFiles((fs) => [...fs, restored, ...t.descendants]);
-      setTrash((tr) => tr.filter((x) => x.file.id !== id));
-      toast(`Restored "${restored.name}" to ${parentExists ? t.originalPath : "My Files"}`);
+    async (id) => {
+      try {
+        const r = await agentRestore(await token(), id);
+        const where = r.parentId ? filesRef.current.find((f) => f.id === r.parentId)?.name ?? "its folder" : "My Files";
+        await refreshFiles();
+        toast(`Restored "${r.name}" to ${where}`);
+      } catch (e) {
+        toast(e instanceof Error ? e.message : "Couldn't restore", "error");
+      }
     },
-    [toast, uniqueName]
+    [toast, token, refreshFiles]
   );
 
   const deleteFiles = useCallback<Ctx["deleteFiles"]>(
-    (ids) => {
-      const current = filesRef.current;
-      const targets = current.filter((f) => ids.includes(f.id));
-      if (!targets.length) return;
-      const items: TrashItem[] = targets.map((f) => ({
-        file: f,
-        descendants: f.kind === "folder" ? descendantsOf(current, f.id) : [],
-        originalParentId: f.parentId,
-        originalPath: pathString(current, f.parentId),
-        deletedAt: new Date().toISOString(),
-      }));
-      const remove = new Set<string>();
-      items.forEach((t) => {
-        remove.add(t.file.id);
-        t.descendants.forEach((d) => remove.add(d.id));
-      });
-      setFiles((fs) => fs.filter((f) => !remove.has(f.id)));
-      setTrash((tr) => [...items, ...tr]);
+    async (ids) => {
+      const targets = filesRef.current.filter((f) => ids.includes(f.id));
+      // Skip items whose folder is also being deleted (they go along with it).
+      const top = targets.filter((f) => !ancestorsOf(filesRef.current, f.parentId).some((a) => ids.includes(a.id)));
+      if (!top.length) return;
       setSelectionState([]);
-      toast(
-        targets.length === 1 ? `Moved "${targets[0].name}" to Recycle Bin` : `Moved ${targets.length} items to Recycle Bin`,
-        "info",
-        {
-          label: "Undo",
-          run: () => {
-            setFiles((fs) => [...fs, ...items.flatMap((t) => [t.file, ...t.descendants])]);
-            setTrash((tr) => tr.filter((x) => !items.some((i) => i.file.id === x.file.id)));
-          },
+      const done: string[] = [];
+      try {
+        const t = await token();
+        for (const f of top) {
+          await agentTrash(t, f.id);
+          done.push(f.id);
         }
-      );
+      } catch (e) {
+        toast(e instanceof Error ? e.message : "Couldn't delete", "error");
+      }
+      await refreshFiles().catch(() => {});
+      if (!done.length) return;
+      const first = top.find((f) => f.id === done[0])!;
+      toast(done.length === 1 ? `Moved "${first.name}" to Recycle Bin` : `Moved ${done.length} items to Recycle Bin`, "info", {
+        label: "Undo",
+        run: () => done.forEach((id) => void restoreItem(id)),
+      });
     },
-    [toast]
+    [toast, token, refreshFiles, restoreItem]
   );
 
   const purgeItems = useCallback<Ctx["purgeItems"]>(
-    (ids) => {
-      setTrash((tr) => tr.filter((x) => !ids.includes(x.file.id)));
-      toast(ids.length === 1 ? "Item permanently deleted" : `${ids.length} items permanently deleted`, "info");
+    async (ids) => {
+      let n = 0;
+      try {
+        const t = await token();
+        for (const id of ids) {
+          await agentPurge(t, id);
+          n++;
+        }
+      } catch (e) {
+        toast(e instanceof Error ? e.message : "Couldn't delete permanently", "error");
+      }
+      await refreshFiles().catch(() => {});
+      if (n) toast(n === 1 ? "Item permanently deleted" : `${n} items permanently deleted`, "info");
     },
-    [toast]
+    [toast, token, refreshFiles]
   );
+
   const emptyTrash = useCallback(() => {
-    setTrash([]);
-    toast("Recycle Bin emptied", "info");
-  }, []);
+    void purgeItems(trashRef.current.map((t) => t.file.id));
+  }, [purgeItems]);
 
   const moveFiles = useCallback<Ctx["moveFiles"]>(
     (ids, destId) => {
@@ -540,8 +583,29 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const downloadItems = useCallback<Ctx["downloadItems"]>(
     (ids) => {
-      const f = filesRef.current.find((x) => x.id === ids[0]);
-      toast(ids.length === 1 && f ? `Downloading "${f.name}"…` : `Downloading ${ids.length} items as a .zip…`, "info");
+      const picked = ids.map((id) => filesRef.current.find((x) => x.id === id)).filter((f): f is FileItem => !!f);
+      const files = picked.filter((f) => f.kind !== "folder");
+      if (files.length < picked.length) toast("Downloading folders isn't supported yet", "info");
+      if (!files.length) return;
+      void (async () => {
+        const { data } = await supabase.auth.getSession();
+        if (!data.session) return toast("You're signed out. Please sign in again.", "error");
+        for (const f of files) {
+          try {
+            const { downloadUrl } = await getFileLinks(data.session.access_token, f.id);
+            // The agent answers with "Content-Disposition: attachment", so this saves the file.
+            const a = document.createElement("a");
+            a.href = downloadUrl;
+            a.rel = "noopener";
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+          } catch (e) {
+            toast(`Couldn't download "${f.name}": ${e instanceof Error ? e.message : "unknown error"}`, "error");
+          }
+        }
+        toast(files.length === 1 ? `Downloading "${files[0].name}"` : `Downloading ${files.length} files`, "info");
+      })();
     },
     [toast]
   );
@@ -599,12 +663,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
       getFile,
       createFolder,
       replaceFiles,
+      syncFiles,
       createFile,
       renameFile,
       deleteFiles,
       restoreItem,
       purgeItems,
       emptyTrash,
+      refreshFiles,
       moveFiles,
       copyToClipboard,
       paste,
@@ -619,8 +685,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       files, trash, loc, navigate, back, forward, up, hist, selection, setSelection, clickItem, toggleSelected, viewMode, sort,
       detailsOpen, sidebarCollapsed, theme, accent, dialog, openDialog, closeDialog, ctxMenu, openContextMenu, closeContextMenu,
       toasts, toast, dismissToast, clipboard, dragIds, search, setQuery, setFilters, commitSearch, removeRecentSearch,
-      clearRecentSearches, windowState, settingsTab, currentFolderId, getFile, createFolder, replaceFiles, createFile, renameFile, deleteFiles,
-      restoreItem, purgeItems, emptyTrash, moveFiles, copyToClipboard, paste, toggleStar, setShares, updateLink, addFiles,
+      clearRecentSearches, windowState, settingsTab, currentFolderId, getFile, createFolder, replaceFiles, syncFiles, createFile, renameFile, deleteFiles,
+      restoreItem, purgeItems, emptyTrash, refreshFiles, moveFiles, copyToClipboard, paste, toggleStar, setShares, updateLink, addFiles,
       openItem, downloadItems,
     ]
   );
