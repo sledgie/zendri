@@ -7,11 +7,12 @@
     <meta name="application-name" content="Zendri" />
     <meta name="description" content="Zendri is a private family cloud. Your family's photos and files live on a computer in your own home, and everyone opens them from any phone or laptop." />
     <meta property="og:site_name" content="Zendri" />
-    <meta property="og:title" content="Zendri — Family Cloud" />
+    <meta property="og:title" content="Zendri" />
     <meta property="og:description" content="A private family cloud that keeps your family's photos and files on your own home computer." />
+    <meta name="color-scheme" content="light" />
     <script>
-      // Hosts that send unknown paths to this page (Hostinger) would show the landing page at
-      // /app, /phoneviewer, /terms or /privacy; forward to the right page instead.
+      // Hosts that send unknown paths to this page would show it at /app, /phoneviewer,
+      // /terms or /privacy; forward to the right page instead.
       (function () {
         var p = location.pathname;
         if (/\/(app|phoneviewer)\/?$/.test(p)) location.replace(p.replace(/\/?$/, "/index.html") + location.search + location.hash);
@@ -20,213 +21,17 @@
     </script>
     <link rel="icon" type="image/png" href="favicon.png" />
     <link rel="apple-touch-icon" href="apple-touch-icon.png" />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@700&family=Barlow:wght@400;500&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="/src/landing/landing.css" />
+    <style>
+      html, body { height: 100%; margin: 0; background: #fff; color: #000; }
+      body { display: grid; place-items: center; }
+      h1 {
+        margin: 0;
+        font: 700 clamp(3rem, 14vw, 10rem) / 1 system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+        letter-spacing: -0.04em;
+      }
+    </style>
   </head>
   <body>
-    <!-- ───────── First screen: an album page over a quiet room ───────── -->
-    <header class="hero" id="top">
-      <img class="hero-room" src="landing/room.jpg" width="1500" height="1750" alt="A quiet room with a bookcase, a chair and a table with a white bowl, painted by Vilhelm Hammershøi" fetchpriority="high" />
-      <div class="hero-card rise">
-        <h1 class="hero-title"><span>Zendri</span> <span>family</span> <span>cloud</span></h1>
-        <div class="hero-body">
-          <div class="hero-text">
-            <p class="hero-facts">Your photos and files<br />on a computer in your home<br />open from anywhere</p>
-            <p class="hero-lead">Everyone in the family adds, previews and shares from their own phone or laptop. Nothing waits in a stranger's cloud.</p>
-          </div>
-          <figure class="print hero-print">
-            <img src="landing/dorothy.jpg" width="1100" height="1316" alt="An old mounted family snapshot of a small girl at a breakfast table, labelled Dorothy Eaton" />
-          </figure>
-        </div>
-        <div class="hero-foot">
-          <span class="hero-credit">Room by V. Hammershøi · snapshot c. 1900</span>
-          <a class="btn btn-accent" href="app/">Open Zendri</a>
-          <a class="text-link" href="#how">How it works</a>
-        </div>
-      </div>
-    </header>
-
-    <main>
-      <!-- ───────── Intro: the album, back home ───────── -->
-      <section class="intro" aria-labelledby="intro-h">
-        <div class="intro-top">
-          <h2 id="intro-h" class="rise">The album, back home</h2>
-          <p class="intro-note rise">Family pictures used to live in an album on a shelf at home. Then they moved into company clouds. Zendri brings them back: one computer in your house keeps every photo and file, and the family opens them from anywhere.</p>
-        </div>
-        <dl class="facts">
-          <div class="fact rise"><dt>1 computer</dt><dd>in your home holds every file</dd></div>
-          <div class="fact rise"><dt>Any phone</dt><dd>or laptop in the family signs in</dd></div>
-          <div class="fact rise"><dt>2,000</dt><dd>photos copied from Google Photos per pick</dd></div>
-          <div class="fact rise"><dt>No ads</dt><dd>no tracking, nothing sold</dd></div>
-        </dl>
-        <figure class="intro-photo rise">
-          <img src="landing/porch.jpg" width="1400" height="1171" loading="lazy" alt="A family snapshot from around 1900: children in front of a porch, the grown-ups smiling behind them" />
-          <figcaption>The Eaton and Hogarty families, around 1900. Their album is in a library now; yours can stay at home.</figcaption>
-        </figure>
-      </section>
-
-      <!-- ───────── Showcase: open anything ───────── -->
-      <section class="showcase" aria-labelledby="show-h">
-        <div class="plate rise">
-          <div class="ui ui-photo is-shown" data-ui data-pane="photos" role="img" aria-label="Zendri previewing a family portrait">
-            <div class="ui-bar"><span class="ui-name">Grahn family, 1899.jpg</span><span class="ui-meta">126 KB · Photo</span><span class="ui-btn">Download</span></div>
-            <div class="ui-stage"><img src="landing/grahn.jpg" width="1400" height="1053" loading="lazy" alt="" /></div>
-          </div>
-          <div class="ui ui-grid" data-ui data-pane="folders" role="img" aria-label="A Zendri folder of family photos shown as thumbnails">
-            <div class="ui-bar"><span class="ui-name">Family album</span><span class="ui-meta">4 items</span><span class="ui-btn">Upload</span></div>
-            <div class="ui-thumbs">
-              <figure><img src="landing/porch.jpg" alt="" loading="lazy" /><figcaption>Porch, summer.jpg</figcaption></figure>
-              <figure><img src="landing/dorothy.jpg" alt="" loading="lazy" /><figcaption>Dorothy, breakfast.jpg</figcaption></figure>
-              <figure><img src="landing/grahn.jpg" alt="" loading="lazy" /><figcaption>Grahn family, 1899.jpg</figcaption></figure>
-              <figure><img src="landing/album-cover.jpg" alt="" loading="lazy" /><figcaption>Album cover.jpg</figcaption></figure>
-            </div>
-          </div>
-          <div class="ui ui-doc" data-ui data-pane="documents" role="img" aria-label="Zendri previewing a recipe text file">
-            <div class="ui-bar"><span class="ui-name">Grandma's bread.txt</span><span class="ui-meta">2 KB · Text</span><span class="ui-btn">Download</span></div>
-            <div class="ui-paper">
-              <p><b>Grandma's bread</b></p>
-              <p>500 g flour<br />320 ml warm water<br />10 g salt<br />7 g dried yeast</p>
-              <p>Mix, knead ten minutes, rest one hour under a cloth. Shape, rest again, bake at 220° for 35 minutes. Knock on the bottom: it should sound hollow.</p>
-            </div>
-          </div>
-        </div>
-        <div class="show-text">
-          <div class="tabs rise" role="tablist" aria-label="What Zendri opens">
-            <button role="tab" aria-selected="true" data-tab="photos">Photos</button>
-            <button role="tab" aria-selected="false" data-tab="folders">Folders</button>
-            <button role="tab" aria-selected="false" data-tab="documents">Documents</button>
-          </div>
-          <div class="rise">
-            <h2 id="show-h">Open anything, anywhere</h2>
-            <p class="show-desc">Photos open full size, videos play and skip ahead, PDFs and text files open right in the browser. Folders show real thumbnails, made on your own computer.</p>
-          </div>
-          <div class="cells rise">
-            <a class="cell cell-ink" href="app/">Open Zendri</a>
-            <a class="cell cell-tone" href="privacy.html">Read the privacy policy</a>
-          </div>
-        </div>
-      </section>
-
-      <!-- ───────── How it works: an itinerary slip ───────── -->
-      <section class="how" id="how" aria-labelledby="how-h">
-        <div class="how-text rise">
-          <h2 id="how-h">How a family uses it</h2>
-          <p>One computer at home does the keeping. Everyone else simply signs in, from wherever they are.</p>
-        </div>
-        <div class="slip rise">
-          <h3>Once</h3>
-          <p class="row"><span>A home computer runs the Zendri helper</span><i></i><span>always on</span></p>
-          <p class="row"><span>You make an account and name your family</span><i></i><span>1 minute</span></p>
-          <p class="row"><span>Invite the rest of the family</span><i></i><span>coming soon</span></p>
-          <h3>Every day</h3>
-          <p class="row"><span>Upload from a phone or laptop</span><i></i><span>any device</span></p>
-          <p class="row"><span>Preview, download, rename</span><i></i><span>in the browser</span></p>
-          <p class="row"><span>Delete to the Recycle Bin, restore later</span><i></i><span>until emptied</span></p>
-          <h3>Now and then</h3>
-          <p class="row"><span>Copy chosen photos from Google Photos</span><i></i><span>2,000 a pick</span></p>
-          <p class="row row-total"><span>Everything on one drive, at home</span><span>yours</span></p>
-        </div>
-      </section>
-
-      <!-- ───────── Features: stacking sheets ───────── -->
-      <section class="sheets" aria-labelledby="sheets-h">
-        <h2 id="sheets-h" class="rise">What Zendri keeps for you</h2>
-
-        <article class="sheet sheet-1">
-          <div class="sheet-text">
-            <h3>Room for decades</h3>
-            <div class="calc">
-              <p class="calc-q">How big is the drive at home?</p>
-              <div class="calc-sizes" role="group" aria-label="Drive size">
-                <button type="button" data-tb="1">1 TB</button>
-                <button type="button" data-tb="2" aria-pressed="true">2 TB</button>
-                <button type="button" data-tb="4">4 TB</button>
-                <button type="button" data-tb="8">8 TB</button>
-              </div>
-              <p class="calc-out" aria-live="polite"><strong data-out="photos">about 666,000</strong> phone photos, or <strong data-out="hours">about 256 hours</strong> of phone video</p>
-              <p class="calc-note">At about 3 MB a photo and 7.8 GB an hour of 1080p video, keeping 1 GB free as Zendri does.</p>
-            </div>
-          </div>
-          <figure class="sheet-pic"><img src="landing/album-cover.jpg" width="1300" height="955" loading="lazy" alt="The worn brown cover of the Allen family's photo album, 1933" /></figure>
-        </article>
-
-        <article class="sheet sheet-2">
-          <div class="sheet-text">
-            <h3>A Recycle Bin that holds</h3>
-            <p>Deleting moves a file or a whole folder to a hidden recycle folder on the home drive. Restore puts it back exactly where it was. Only "delete permanently" really removes it, and only its owner can.</p>
-          </div>
-          <div class="sheet-pic sheet-ui" data-ui role="img" aria-label="The Zendri Recycle Bin with three deleted items">
-            <div class="ui-bar"><span class="ui-name">Recycle Bin</span><span class="ui-meta">3 items · 4.1 MB</span><span class="ui-btn">Restore all</span></div>
-            <ul class="bin">
-              <li><span>Porch, summer.jpg</span><span>from Family album</span><span class="bin-act">Restore</span></li>
-              <li class="is-hover"><span>Trip to the lake</span><span>folder · 12 items</span><span class="bin-act">Restore</span></li>
-              <li><span>Grandma's bread.txt</span><span>from Documents</span><span class="bin-act">Restore</span></li>
-            </ul>
-          </div>
-        </article>
-
-        <article class="sheet sheet-3">
-          <div class="sheet-text">
-            <h3>Google Photos, by choice</h3>
-            <p>Pick photos and videos in Google's own picker, and the home computer copies them at full quality into the folder you choose. Your originals stay in Google Photos. Zendri never sees the rest of your library.</p>
-          </div>
-          <div class="sheet-pic sheet-ui" data-ui role="img" aria-label="Zendri copying 248 photos from Google Photos">
-            <div class="ui-bar"><span class="ui-name">Import from Google Photos</span><span class="ui-meta">To Family album</span><span class="ui-btn">Hide</span></div>
-            <div class="import">
-              <p class="import-count"><b>Copying 186 of 248</b></p>
-              <div class="import-bar"><span style="width: 75%"></span></div>
-              <p>180 copied, 6 already here</p>
-              <p class="import-now">IMG_2041.jpg, IMG_2042.jpg, VID_0193.mp4</p>
-            </div>
-          </div>
-        </article>
-      </section>
-
-      <!-- ───────── Questions, as reading text ───────── -->
-      <section class="faq" aria-labelledby="faq-h">
-        <h2 id="faq-h" class="rise">Plain answers</h2>
-        <div class="faq-text rise">
-          <p><b>Where are my files kept?</b> On the hard drive of a computer in a family home that runs the Zendri helper. File names, sizes and dates are kept in a hosted database so every device stays in step.</p>
-          <p><b>Who can see them?</b> Members of your family, as Zendri allows, and the people who run the home computer, since they can open its drive.</p>
-          <p><b>What if the home computer is off?</b> Files can't be opened or added until it's back. Nothing is lost; it picks up where it left off.</p>
-          <p><b>Is Zendri a backup?</b> No. It keeps one copy on one drive. Keep your own backup of anything you can't replace.</p>
-          <p><b>Does importing touch Google Photos?</b> No. Zendri copies only what you pick and never changes or deletes anything there.</p>
-          <p><b>What can Zendri see in my Google account?</b> Only the photos and videos you choose in Google's picker, read-only, for about an hour. You can remove the access in your Google account at any time.</p>
-          <p><b>Can I take my files out?</b> Yes. Any file downloads at full quality, one at a time or several together. Whole folders are coming.</p>
-          <p><b>Is the connection private?</b> Every connection uses HTTPS, and the links that open a file stop working after an hour.</p>
-          <p><b>Are there ads?</b> No ads, no analytics, no tracking, and nothing is sold. The <a href="privacy.html">privacy policy</a> has the details.</p>
-          <p><b>How do I leave?</b> Download what you want to keep, then ask for your account to be deleted, as the <a href="privacy.html">privacy policy</a> explains.</p>
-        </div>
-      </section>
-
-      <!-- ───────── Close: the idea again, inverted ───────── -->
-      <section class="close" aria-labelledby="close-h">
-        <h2 id="close-h" class="rise">Bring the album home</h2>
-        <div class="close-foot rise">
-          <p>Sign in with your Zendri account, or make one in a minute.</p>
-          <a class="btn btn-accent btn-big" href="app/">Open Zendri</a>
-        </div>
-      </section>
-    </main>
-
-    <!-- ───────── Footer: the back of the album ───────── -->
-    <footer class="foot">
-      <p class="foot-name">Zendri</p>
-      <div class="foot-row">
-        <ul class="foot-places">
-          <li><a href="app/">Open Zendri</a></li>
-          <li><a href="privacy.html">Privacy Policy</a></li>
-          <li><a href="terms.html">Terms of Service</a></li>
-        </ul>
-        <p class="credits">Pictures, all in the public domain: <a href="https://commons.wikimedia.org/w/index.php?curid=189416189">“Interior with a Table, Bookcase and Windsor Chair, Strandgade 25”</a> by Vilhelm Hammershøi, photographed by Aliaksei Lastouski, <a href="https://creativecommons.org/publicdomain/zero/1.0/deed.en/">CC0</a>; <a href="https://commons.wikimedia.org/wiki/File:Snapshot_of_Eaton-Hogarty_family_gathering_-_DPLA_-_2b40e45fb1ab653a65a579fd827df6ce.jpg">“Snapshot of Eaton/Hogarty family gathering”</a> and <a href="https://commons.wikimedia.org/wiki/File:Snapshot_of_Eaton-Hogarty_family_gathering_-_DPLA_-_a2229c6b888d6e00a5e4afc908304657.jpg">a second snapshot</a>, unidentified photographer, c. 1900; <a href="https://commons.wikimedia.org/wiki/File:Ume%C3%A5_stadsarkiv-Grahn-Familjefotografi.jpg">Grahn family photograph</a>, Umeå City Archives, c. 1900; <a href="https://commons.wikimedia.org/wiki/File:Allen_Family_album_cover_SLNSW_FL687157.jpg">Allen family album cover</a> by Margaret Gifford, State Library of New South Wales, 1933. All via Wikimedia Commons. The people and places pictured are not Zendri users.</p>
-      </div>
-      <div class="foot-legal">
-        <span>© 2026 Zendri · zendri.space</span>
-        <a href="#top" class="to-top">Back to top</a>
-      </div>
-    </footer>
-    <script type="module" src="/src/landing/landing.js"></script>
+    <h1>Zendri</h1>
   </body>
 </html>
