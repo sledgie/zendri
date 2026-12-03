@@ -88,8 +88,8 @@ export default function AuthPage() {
         {signingUp && (
           <p className="text-[12px] leading-relaxed text-ink-3">
             By creating an account, you agree to the{" "}
-            <a href="terms.html" target="_blank" rel="noopener" className="font-medium text-brand hover:underline">Terms of Service</a> and{" "}
-            <a href="privacy.html" target="_blank" rel="noopener" className="font-medium text-brand hover:underline">Privacy Policy</a>.
+            <a href="../terms.html" target="_blank" rel="noopener" className="font-medium text-brand hover:underline">Terms of Service</a> and{" "}
+            <a href="../privacy.html" target="_blank" rel="noopener" className="font-medium text-brand hover:underline">Privacy Policy</a>.
           </p>
         )}
         <Button type="submit" variant="primary" size="lg" icon={signingUp ? UserPlus : LogIn} className="w-full" disabled={busy}>

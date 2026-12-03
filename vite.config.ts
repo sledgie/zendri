@@ -7,11 +7,13 @@ import { defineConfig, type Connect, type Plugin } from "vite";
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-// Dev/preview servers: send "/phoneviewer" to "/phoneviewer/" (GitHub Pages does this itself).
+// Dev/preview servers: send "/phoneviewer" and "/app" to their folders (static hosts do this themselves).
 const addSlash: Connect.NextHandleFunction = (req, res, next) => {
-  if (req.url === "/phoneviewer" || req.url?.startsWith("/phoneviewer?")) {
-    res.writeHead(301, { Location: req.url.replace("/phoneviewer", "/phoneviewer/") }).end();
-    return;
+  for (const dir of ["/phoneviewer", "/app"]) {
+    if (req.url === dir || req.url?.startsWith(`${dir}?`)) {
+      res.writeHead(301, { Location: req.url.replace(dir, `${dir}/`) }).end();
+      return;
+    }
   }
   next();
 };
@@ -33,10 +35,11 @@ export default defineConfig({
     },
   },
   build: {
-    // Two separate pages: HOMEROOM at "/" and the device viewer at "/phoneviewer/".
+    // Separate pages: the landing page at "/", the Zendri app at "/app/" and the device viewer at "/phoneviewer/".
     rollupOptions: {
       input: {
         main: path.resolve(__dirname, "index.html"),
+        app: path.resolve(__dirname, "app/index.html"),
         phoneviewer: path.resolve(__dirname, "phoneviewer/index.html"),
       },
     },

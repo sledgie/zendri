@@ -20,9 +20,9 @@ export function AuthLayout({ title, subtitle, children }: { title: string; subti
         </div>
       </div>
       <p className="relative pb-5 text-center text-[12.5px] text-white/90">
-        <a href="terms.html" target="_blank" rel="noopener" className="hover:underline">Terms of Service</a>
+        <a href="../terms.html" target="_blank" rel="noopener" className="hover:underline">Terms of Service</a>
         <span className="mx-2">·</span>
-        <a href="privacy.html" target="_blank" rel="noopener" className="hover:underline">Privacy Policy</a>
+        <a href="../privacy.html" target="_blank" rel="noopener" className="hover:underline">Privacy Policy</a>
       </p>
     </div>
   );
