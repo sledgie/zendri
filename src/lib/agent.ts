@@ -1,4 +1,4 @@
-/** Talks to the Zendri agent: the helper on the PC that stores the family files. */
+/** Talks to the Zendri Space agent: the helper on the PC that stores the family files. */
 import type { DbFile } from "./files";
 
 const AGENT_URL = import.meta.env.VITE_HOMEROOM_AGENT_URL?.replace(/\/+$/, "");

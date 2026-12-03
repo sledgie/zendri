@@ -25,7 +25,7 @@ export default function RecycleBinPage() {
     app.openDialog({
       type: "confirm",
       title: `Permanently delete ${label}?`,
-      message: "This can't be undone. The files will be removed from Zendri and from the home drive.",
+      message: "This can't be undone. The files will be removed from Zendri Space and from the home drive.",
       confirmLabel: "Delete permanently",
       danger: true,
       onConfirm: () => {

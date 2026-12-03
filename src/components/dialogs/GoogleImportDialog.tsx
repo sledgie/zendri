@@ -90,7 +90,7 @@ export function GoogleImportDialog() {
   };
 
   const close = () => {
-    if (phase === "importing") app.toast("Importing in the background. Keep Zendri open until it finishes; files appear as they arrive.", "info");
+    if (phase === "importing") app.toast("Importing in the background. Keep Zendri Space open until it finishes; files appear as they arrive.", "info");
     app.closeDialog();
   };
 

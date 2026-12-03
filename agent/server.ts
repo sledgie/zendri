@@ -1,5 +1,5 @@
 /**
- * Zendri agent — runs on the PC that stores the family files.
+ * Zendri Space agent — runs on the PC that stores the family files.
  *
  * Every request carries the user's Supabase access token. The agent checks it with
  * Supabase and reads the user's family *as that user* (RLS applies), so it never
@@ -542,7 +542,7 @@ async function importOne(job: ImportJob, token: string, item: PickedItem, parent
     // These stop the whole import instead of failing every remaining item one by one.
     if (e instanceof HttpError && e.status === 507) throw e;
     if (e instanceof GoogleError && e.status === 401) throw new Error("Google access expired (it lasts about an hour). Pick the rest again; photos already copied are skipped.");
-    if (e instanceof Error && /JWT|PGRST301/i.test(e.message)) throw new Error("Your Zendri sign-in expired. Keep Zendri open until the import finishes, then pick the rest again.");
+    if (e instanceof Error && /JWT|PGRST301/i.test(e.message)) throw new Error("Your Zendri Space sign-in expired. Keep Zendri Space open until the import finishes, then pick the rest again.");
     job.failed.push({ name, reason: e instanceof Error ? e.message : "Unknown error" });
   } finally {
     job.current = job.current.filter((n) => n !== name);
@@ -687,7 +687,7 @@ const server = createServer(async (req, res) => {
 server.requestTimeout = 0;
 
 server.listen(PORT, () => {
-  console.log(`Zendri agent on http://localhost:${PORT}, storing files in ${ROOT}`);
+  console.log(`Zendri Space agent on http://localhost:${PORT}, storing files in ${ROOT}`);
 });
 
 // Exit when the agent's code or .env changes; run.cmd restarts it with the new code/settings.

@@ -68,7 +68,7 @@ function AuthGate() {
  * into view or the connection returns, in case a live update was missed.
  */
 /**
- * Keeps checking Google Photos imports while Zendri is open (each check also gives the
+ * Keeps checking Google Photos imports while Zendri Space is open (each check also gives the
  * home PC a fresh sign-in token so it can keep storing files), and announces when one ends.
  */
 function ImportWatcher() {
@@ -184,7 +184,7 @@ function FamilyFolderSync() {
       .then((r) => r.created && toast(`Family folder "${r.folder}" created`, "success"))
       .catch((e) => {
         console.error("Agent: ensure family folder failed", e);
-        toast("Couldn't reach the Zendri drive. Your family folder will be created once it's back.", "error");
+        toast("Couldn't reach the Zendri Space drive. Your family folder will be created once it's back.", "error");
       });
     // Run once per family per page load, not on every token refresh.
     // eslint-disable-next-line react-hooks/exhaustive-deps

@@ -35,7 +35,7 @@ export default defineConfig({
     },
   },
   build: {
-    // Separate pages: the landing page at "/", the Zendri app at "/app/" and the device viewer at "/phoneviewer/".
+    // Separate pages: the landing page at "/", the Zendri Space app at "/app/" and the device viewer at "/phoneviewer/".
     // The paths stay relative on purpose. Hosts like Dokploy/Nixpacks build in a folder named
     // "/app", and Vite then reads an absolute "/app/index.html" as "<root>/app/index.html"
     // (our app page), so the landing page was never built. Relative entries can't be misread.

@@ -32,7 +32,7 @@ export function AppShell() {
 
   useEffect(() => {
     const prevent = (e: MouseEvent) => e.preventDefault();
-    // keep the browser's own menu out of the app chrome (items and empty areas open Zendri menus)
+    // keep the browser's own menu out of the app chrome (items and empty areas open Zendri Space menus)
     window.addEventListener("contextmenu", prevent);
     return () => window.removeEventListener("contextmenu", prevent);
   }, []);
@@ -51,10 +51,10 @@ export function AppShell() {
         <div className="anim-fade fixed inset-0 flex items-center justify-center">
           <div className="flex flex-col items-center rounded-3xl bg-white/20 px-10 py-9 text-center text-white shadow-pop backdrop-blur-xl">
             <LogoMark size={56} />
-            <h1 className="mt-4 text-lg font-bold tracking-[0.16em] uppercase">Zendri</h1>
+            <h1 className="mt-4 text-lg font-bold tracking-[0.16em] uppercase">Zendri Space</h1>
             <p className="mt-1 text-sm text-white/80">The app was closed. Your files are safe in the family cloud.</p>
             <Button variant="secondary" size="lg" icon={Power} className="mt-5" onClick={() => setWindowState("max")}>
-              Reopen Zendri
+              Reopen Zendri Space
             </Button>
           </div>
         </div>
@@ -69,8 +69,8 @@ export function AppShell() {
       {desktop}
       {windowState === "min" && (
         <div className="fixed inset-x-0 bottom-0 z-10 flex h-12 items-center justify-center bg-white/25 backdrop-blur-xl">
-          <button onClick={() => setWindowState("max")} className="flex h-10 items-center gap-2 rounded-lg bg-white/30 px-4 text-sm font-medium text-white transition-colors hover:bg-white/45" aria-label="Restore Zendri">
-            <LogoMark size={20} /> Zendri
+          <button onClick={() => setWindowState("max")} className="flex h-10 items-center gap-2 rounded-lg bg-white/30 px-4 text-sm font-medium text-white transition-colors hover:bg-white/45" aria-label="Restore Zendri Space">
+            <LogoMark size={20} /> Zendri Space
           </button>
         </div>
       )}

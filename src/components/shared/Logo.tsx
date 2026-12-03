@@ -18,7 +18,7 @@ export function Logo({ compact }: { compact?: boolean }) {
   return (
     <div className="flex items-center gap-2.5">
       <LogoMark />
-      {!compact && <span className="text-[13px] font-bold tracking-[0.14em] text-ink uppercase">Zendri</span>}
+      {!compact && <span className="text-[13px] font-bold tracking-[0.14em] text-ink uppercase">Zendri Space</span>}
     </div>
   );
 }

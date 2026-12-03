@@ -101,7 +101,7 @@ function Body({ file, links, error }: { file: FileItem; links: FileLinks | null;
       <TextBody url={links.url} />
     );
   }
-  return <NoPreview file={file} links={links} reason={`${KIND_LABEL[file.kind] ?? "This"} files can't be previewed in Zendri yet.`} />;
+  return <NoPreview file={file} links={links} reason={`${KIND_LABEL[file.kind] ?? "This"} files can't be previewed in Zendri Space yet.`} />;
 }
 
 export function PreviewDialog({ id }: { id: string }) {

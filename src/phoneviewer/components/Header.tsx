@@ -136,7 +136,7 @@ export const Header: React.FC<HeaderProps> = ({
           {/* White tile: the logo's navy strokes need a light background in dark theme */}
           <img
             src={logoUrl}
-            alt="Zendri logo"
+            alt="Zendri Space logo"
             width={32}
             height={32}
             className="h-8 w-8 shrink-0 rounded-lg bg-white object-contain ring-1 ring-slate-200 dark:ring-slate-700"

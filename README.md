@@ -1,4 +1,4 @@
-# Zendri — HOMEROOM Family Cloud
+# Zendri Space — HOMEROOM Family Cloud
 
 The main app (`/`) is the **HOMEROOM** family cloud UI (`src/`). It is frontend-only for now: screens run on mock data in `src/data/` and the in-memory state in `src/state/AppContext.tsx`, with no backend. Real functionality will be added feature by feature.
 
