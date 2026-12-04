@@ -648,10 +648,24 @@ function LiveSourceStage({ className }: { className?: string }) {
             <LevelMeter level={session.capture.level} wide />
           </div>
         )}
+        {session.liveCaption && (
+          <div className="mx-auto mt-4 max-w-xl rounded-xl bg-black/60 px-4 py-3" data-testid="live-caption">
+            {session.config.showOriginal && session.config.mode !== "translated" && (
+              <p className={cn("text-[15px] font-semibold text-white", session.liveCaption.partial && "opacity-80")}>{session.liveCaption.original}</p>
+            )}
+            {!!session.liveCaption.translation && session.config.showTranslated && session.config.mode !== "original" && session.liveCaption.translation !== session.liveCaption.original && (
+              <p className="mt-1 text-[14px] font-semibold text-gold">{session.liveCaption.translation}</p>
+            )}
+          </div>
+        )}
         {session.server.ws === "open" && (
           <p className="mono mt-2 text-[11px] text-ink-3" data-testid="server-received">
-            Server received {session.server.receivedSeconds.toFixed(1)} s of audio · speech engine{" "}
-            {session.server.speechEngine === "ready" ? "ready" : "not installed yet"}
+            Server received {session.server.receivedSeconds.toFixed(1)} s of audio ·{" "}
+            {session.server.speechEngine === "ready"
+              ? `${session.server.segments} phrase${session.server.segments === 1 ? "" : "s"} translated${session.server.latencyMs ? ` · ~${(session.server.latencyMs / 1000).toFixed(1)} s each` : ""}`
+              : session.server.speechEngine === "error"
+                ? "speech engine error"
+                : "speech model not installed"}
           </p>
         )}
         {tab && (

@@ -7,6 +7,7 @@ from ..auth import User, current_user
 from ..config import settings
 from ..hub import hub
 from ..languages import speech_engine_installed
+from ..speech import engine
 from ..schemas import DatabaseStatus, SpeechEngineStatus, SystemStatus
 from ..store import Store, get_store
 
@@ -36,7 +37,11 @@ async def system_status(user: User = Depends(current_user), store: Store = Depen
         connected_clients=hub.connected_clients(),
         speech_engine=SpeechEngineStatus(
             installed=installed,
-            note="Ready" if installed else "Speech recognition and translation models are not installed yet (Stage 3).",
+            state=engine.status.state if installed else "not_installed",
+            device=engine.status.device,
+            note=(engine.status.message or ("Ready" if engine.status.state == "ready" else "Installed; loads when a session starts"))
+            if installed
+            else "Install the speech model in the Language Library.",
         ),
         database=DatabaseStatus(ok=db_ok, note=db_note),
     )

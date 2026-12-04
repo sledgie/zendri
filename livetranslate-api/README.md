@@ -1,4 +1,4 @@
-# Live Translate — Stage 2
+# Live Translate — Stages 2 and 3
 
 Three parts, all on the Family Cloud server PC:
 
@@ -25,7 +25,7 @@ cd livetranslate-api
 python -m venv .venv
 .venv\Scripts\pip install -r requirements-dev.txt
 copy .env.example .env      # set SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY
-.venv\Scripts\python -m app # http://127.0.0.1:8788  (docs at /docs)
+.venv\Scripts\python -m app # http://127.0.0.1:8788  (docs at /docs) — or double-click start-api.cmd
 .venv\Scripts\python -m pytest
 ```
 
@@ -53,9 +53,28 @@ Auth: `Authorization: Bearer <Supabase access token>` — the same Family Cloud 
 4. client → binary frames: 16 kHz mono PCM16 LE, ≤ 64 KB
 5. server → `{"type":"processing","received_seconds":…,"frames":…}` about once a second; `{"type":"session",…}` after status changes; `{"type":"error",…}`
 
+6. server → `{"type":"partial","text":…}` live words while someone speaks; `{"type":"segment","start","end","original","translation","source_lang","detected_lang","target_lang"}` per finished phrase (times are seconds of session audio; the app maps them to the video's clock)
+7. client → `{"type":"options","auto_detect":true}` lets Whisper detect the spoken language (also accepted in `audio_format`)
+
 Close codes: 4401 auth, 4403 origin, 4404 unknown/ended/another user's session, 4408 auth timeout.
 If every client disconnects for `LT_ORPHAN_GRACE_SECONDS` (60), the server ends the session.
-Stage 2's pipeline only measures the audio. Stage 3 plugs VAD + faster-whisper + translation into `app/hub.py` (`SpeechPipeline`).
+
+## Speech and translation (Stage 3)
+
+`app/speech.py`: Silero VAD (bundled with faster-whisper) finds phrases → **Whisper large-v3-turbo** (faster-whisper, int8 on the GPU) transcribes → **NLLB-200 distilled 600M** (CTranslate2, int8) translates directly between the 12 app languages. One worker thread owns the GPU. Audio is processed in memory and never stored.
+
+Measured here (Quadro RTX 3000, 6 GB): ~0.45 s to recognise 9 s of speech, ~0.3 s per live partial, ~0.4 s per translation, ~1.2 GB GPU memory. Without a working GPU it falls back to the CPU (works, but lags: ~12 s per 9 s of speech).
+
+Models live in `livetranslate-api/models/` (not in git). Install/remove them in the app's **Language Library** or with the API:
+
+| Method | Path | |
+|---|---|---|
+| GET | `/api/models` | models, install state/progress, engine state (`ready`/`loading`/`not_installed`/`error`) and device |
+| POST | `/api/models/{id}/install` | download from Hugging Face (`speech-large-v3-turbo` 1.6 GB MIT; `translation-nllb-200-600m` 0.65 GB CC-BY-NC) |
+| DELETE | `/api/models/{id}` | remove (refused while sessions run) |
+| POST | `/api/models/warmup` | load now (the server also loads them at startup; `LT_WARMUP=0` to skip) |
+
+NLLB-200 is licensed CC-BY-NC 4.0: fine for family use, not for commercial use.
 
 ## 3. Agent proxy (remote devices)
 
@@ -77,8 +96,8 @@ Environment: `LT_API_URL` (default `http://127.0.0.1:8788`), `LT_DEV_SERVER`, `L
 
 ```powershell
 npm test                 # unit (Vitest): IPC validators, lt-media protocol, SRT→VTT, address bar
-npm run test:e2e         # builds, then drives the real Electron app (Playwright) — 8 scenarios
-cd livetranslate-api; .venv\Scripts\python -m pytest   # API + WebSocket (20)
+npm run test:e2e         # builds, then drives the real Electron app (Playwright) — 10 scenarios, incl. real speech → subtitles
+cd livetranslate-api; .venv\Scripts\python -m pytest   # API, WebSocket and speech pipeline (30; one uses the real models when installed)
 ```
 
 The e2e run starts the real API code with an in-memory store and one test token (`tests/e2e/fake_api.py`), a local website, and generates its test video inside the app.

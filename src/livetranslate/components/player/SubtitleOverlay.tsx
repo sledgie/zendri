@@ -1,8 +1,8 @@
 import { useMemo, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from "react";
-import type { SubtitleStyle } from "../../types";
+import type { Cue, SubtitleStyle } from "../../types";
 import { useApp } from "../../state/AppContext";
 import { useSession, usePlayback } from "../../state/SessionContext";
-import { getSubtitleState, revealText, translationFor } from "../../lib/subtitles";
+import { getSubtitleState, revealText, translationFor, type SubtitleState } from "../../lib/subtitles";
 import { langCode } from "../../data/languages";
 import { cn } from "../../utils/cn";
 import { Badge } from "../ui/primitives";
@@ -23,12 +23,12 @@ const OUTLINE: Record<SubtitleStyle["outline"], string> = {
 const STAGE_LABEL = ["voice activity model", "speech recognition model", "translation model"];
 
 /**
- * Subtitle layer rendered over the video. Derives everything from the simulated clock:
- * partial transcription → processing → final, with the translation arriving after the original.
+ * Subtitle layer rendered over the video. Sample clips derive everything from their prepared cues
+ * and the clock; real sessions show what the server sends (live words, then the translated phrase).
  * Floating mode is draggable inside the video frame.
  */
 export function SubtitleOverlay() {
-  const { media, status, config, stage } = useSession();
+  const { media, status, config, stage, liveCaption, server, detectedLang } = useSession();
   const { time, playing } = usePlayback();
   const { prefs } = useApp();
   const st = prefs.subtitles;
@@ -36,10 +36,20 @@ export function SubtitleOverlay() {
   const [floatPos, setFloatPos] = useState({ x: 50, y: 82 });
   const dragRef = useRef<{ id: number } | null>(null);
 
-  const sub = useMemo(
-    () => (media && (status === "active" || status === "paused") ? getSubtitleState(media.cues, time) : null),
-    [media, status, time],
-  );
+  const sub = useMemo((): SubtitleState | null => {
+    if (!media || (status !== "active" && status !== "paused")) return null;
+    if (!media.real) return getSubtitleState(media.cues, time);
+    if (!liveCaption) return null;
+    const cue: Cue = {
+      id: String(liveCaption.at),
+      start: 0,
+      end: 0,
+      original: liveCaption.original,
+      translations: { en: liveCaption.translation, [config.targetLang]: liveCaption.translation },
+    };
+    // Live words show with their quick translation; they firm up when the phrase is finished.
+    return { index: liveCaption.at, cue, phase: liveCaption.partial && !liveCaption.translation ? "partial" : "final", reveal: 1, fading: liveCaption.partial };
+  }, [media, status, time, liveCaption, config.targetLang]);
 
   if (!media || status === "idle") return null;
 
@@ -49,12 +59,19 @@ export function SubtitleOverlay() {
   const both = showOrig && showTr;
 
   // Status chip describes what the pipeline is doing right now.
+  const spoken = config.autoDetect ? detectedLang ?? config.originalLang : config.originalLang;
   const chip = media.real
     ? status === "starting"
       ? { tone: "gold" as const, text: "Connecting to the server…", spin: true }
       : status === "paused"
         ? { tone: "warn" as const, text: "Capture paused" }
-        : { tone: "accent" as const, text: "Capturing audio · subtitles need the speech engine (not installed yet)" }
+        : server.speechEngine === "not_installed"
+          ? { tone: "warn" as const, text: "Capturing audio · install the speech model in the Language Library for subtitles" }
+          : server.speechEngine === "error"
+            ? { tone: "warn" as const, text: server.message ?? "The speech engine couldn't start" }
+            : liveCaption?.partial
+              ? { tone: "accent" as const, text: "Transcribing…", spin: true }
+              : { tone: "ok" as const, text: `Live · ${config.autoDetect && !detectedLang ? "Auto" : langCode(spoken)} → ${langCode(config.targetLang)}` }
     : status === "starting"
       ? { tone: "gold" as const, text: `Loading ${STAGE_LABEL[Math.min(stage, 2)]}…`, spin: true }
       : status === "paused"

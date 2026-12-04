@@ -423,8 +423,15 @@ function RealPipelineStatus() {
     },
     {
       label: "Speech recognition + translation",
-      detail: server.speechEngine === "ready" ? "Ready" : "Not installed yet (arrives with the speech engine)",
-      state: server.speechEngine === "ready" ? "done" : "na",
+      detail:
+        server.speechEngine === "ready"
+          ? `Whisper + NLLB on ${server.engineDevice === "cuda" ? "the GPU" : "the CPU"} · ${server.segments} phrase${server.segments === 1 ? "" : "s"}${server.latencyMs ? ` · ~${(server.latencyMs / 1000).toFixed(1)} s per phrase` : ""}`
+          : server.speechEngine === "error"
+            ? server.message ?? "Couldn't start"
+            : server.speechEngine === "not_installed"
+              ? "Model not installed · Language Library"
+              : "Starts with the session",
+      state: server.speechEngine === "ready" ? "done" : server.speechEngine === "unknown" && status === "starting" ? "busy" : "off",
     },
   ];
   return (

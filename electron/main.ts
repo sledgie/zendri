@@ -171,7 +171,9 @@ function configureAppSession() {
     const fromApp = !!win && !!req.frame && req.frame === win.webContents.mainFrame;
     const target = fromApp ? browser?.takeCaptureGrant() : null;
     if (!target) return callback(null as unknown as Parameters<typeof callback>[0]);
-    callback({ video: target.mainFrame, audio: target.mainFrame });
+    // enableLocalEcho: keep the tab playing through the speakers while it's captured
+    // (Electron mutes a captured frame's local playback by default).
+    callback({ video: target.mainFrame, audio: target.mainFrame, enableLocalEcho: true });
   });
 }
 

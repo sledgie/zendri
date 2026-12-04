@@ -43,6 +43,8 @@ class Settings:
     server_name: str = field(default_factory=lambda: os.environ.get("LT_SERVER_NAME", ""))
     # A session with no live connection for this long is ended by the server.
     orphan_grace_seconds: int = field(default_factory=lambda: int(os.environ.get("LT_ORPHAN_GRACE_SECONDS", "60")))
+    # Load the speech models when the server starts (LT_WARMUP=0 to load on first session instead).
+    warmup: bool = field(default_factory=lambda: os.environ.get("LT_WARMUP", "1") != "0")
 
 
 settings = Settings()

@@ -3,8 +3,8 @@ import { CaptureError, SilenceWatch, type AudioSource, type CaptureKind } from "
 
 /**
  * One real translation session: a server-side session record, its WebSocket, and the audio
- * source feeding it. Independent of React so it can be tested and reused (Stage 3 plugs the
- * speech engine in on the server; this side already streams the audio it needs).
+ * source feeding it. Independent of React so it can be tested and reused. The server runs speech
+ * recognition + translation and sends back live words ("partial") and finished phrases ("segment").
  *
  * Lifecycle: create → connect WS → start capture → active ⇄ paused → end (or fail).
  * Stopping always stops the capture first, so no audio is captured after a session ends.
@@ -24,12 +24,37 @@ export interface ServerState {
   status: ApiSessionStatus | null;
   ws: "idle" | "connecting" | "open" | "reconnecting" | "closed" | "error";
   receivedSeconds: number;
-  speechEngine: "unknown" | "not_installed" | "ready";
+  speechEngine: "unknown" | "not_installed" | "ready" | "error";
+  engineDevice: string | null;
+  segments: number;
+  latencyMs: number | null;
   message: string | null;
 }
 
+/** A finished phrase from the server. Times are seconds of this session's audio ("stream time"). */
+export interface LiveSegment {
+  id: string;
+  start: number;
+  end: number;
+  original: string;
+  translation: string;
+  sourceLang: string;
+  detectedLang: string | null;
+  targetLang: string;
+}
+
 export const IDLE_CAPTURE: CaptureState = { active: false, kind: null, label: null, level: 0, framesSent: 0, error: null };
-export const IDLE_SERVER: ServerState = { sessionId: null, status: null, ws: "idle", receivedSeconds: 0, speechEngine: "unknown", message: null };
+export const IDLE_SERVER: ServerState = {
+  sessionId: null,
+  status: null,
+  ws: "idle",
+  receivedSeconds: 0,
+  speechEngine: "unknown",
+  engineDevice: null,
+  segments: 0,
+  latencyMs: null,
+  message: null,
+};
 
 type Request = <T>(path: string, opts?: { method?: string; body?: unknown }) => Promise<T>;
 
@@ -45,6 +70,12 @@ export interface RealSessionOptions {
   subtitleMode: string;
   /** Is the media playing (for silence detection)? */
   isPlaying: () => boolean;
+  /** The video's own clock when frames are captured (local/server files); null for live sources. */
+  mediaTime?: () => number | null;
+  /** Let the server detect the spoken language. */
+  autoDetect: boolean;
+  onPartial: (text: string, translation: string) => void;
+  onSegment: (seg: LiveSegment) => void;
   onCapture: (c: CaptureState) => void;
   onServer: (s: ServerState) => void;
   onWarning: (msg: string) => void;
@@ -63,6 +94,9 @@ export class RealSession {
   private silence: SilenceWatch;
   private offState: (() => void) | null = null;
   private lastLevelPush = 0;
+  /** mediaTime at each sent 100 ms frame: maps stream time back to the video's time. */
+  private frameTimes: number[] = [];
+  private streamSent = 0;
 
   constructor(private o: RealSessionOptions) {
     this.silence = new SilenceWatch(12_000, () =>
@@ -121,6 +155,8 @@ export class RealSession {
         if (this.ws?.readyState === WebSocket.OPEN && this.o.source.state === "running") {
           this.ws.send(f.pcm.buffer);
           this.capture.framesSent += 1;
+          this.frameTimes.push(this.o.mediaTime?.() ?? this.streamSent);
+          this.streamSent += f.pcm.length / 16000;
         }
         const now = performance.now();
         if (now - this.lastLevelPush > 250) {
@@ -136,6 +172,7 @@ export class RealSession {
         channels: this.o.source.channels,
         frame_ms: this.o.source.frameMs,
         source_kind: this.o.source.kind,
+        auto_detect: this.o.autoDetect,
       });
       await this.patch("active");
       onStage(3);
@@ -185,7 +222,12 @@ export class RealSession {
           clearTimeout(timer);
           this.ws = ws;
           this.reconnects = 0;
-          this.setServer({ ws: "open", message: null });
+          this.setServer({
+            ws: "open",
+            message: msg.speech_engine === "error" ? String(msg.engine_message ?? "The speech engine couldn't start.") : null,
+            speechEngine: msg.speech_engine === "ready" ? "ready" : msg.speech_engine === "error" ? "error" : "not_installed",
+            engineDevice: msg.engine_device ? String(msg.engine_device) : null,
+          });
           resolve();
         } else if (msg.type === "session") {
           const s = msg.session as ApiTranslationSession;
@@ -196,7 +238,22 @@ export class RealSession {
         } else if (msg.type === "processing") {
           this.setServer({
             receivedSeconds: Number(msg.received_seconds) || 0,
-            speechEngine: msg.speech_engine === "ready" ? "ready" : "not_installed",
+            speechEngine: msg.speech_engine === "ready" ? "ready" : msg.speech_engine === "error" ? "error" : "not_installed",
+            segments: Number(msg.segments) || 0,
+            latencyMs: typeof msg.latency_ms === "number" ? msg.latency_ms : null,
+          });
+        } else if (msg.type === "partial") {
+          this.o.onPartial(String(msg.text ?? ""), String(msg.translation ?? ""));
+        } else if (msg.type === "segment") {
+          this.o.onSegment({
+            id: String(msg.id),
+            start: this.toMediaTime(Number(msg.start)),
+            end: this.toMediaTime(Number(msg.end)),
+            original: String(msg.original ?? ""),
+            translation: String(msg.translation ?? ""),
+            sourceLang: String(msg.source_lang ?? ""),
+            detectedLang: msg.detected_lang ? String(msg.detected_lang) : null,
+            targetLang: String(msg.target_lang ?? ""),
           });
         } else if (msg.type === "error") {
           this.setServer({ message: String(msg.message ?? "Server error") });
@@ -250,6 +307,20 @@ export class RealSession {
   async resume() {
     this.o.source.resume();
     await this.patch("active").catch(() => {});
+  }
+
+  /** Tells the server whether to detect the spoken language. */
+  setAutoDetect(on: boolean) {
+    this.sendJson({ type: "options", auto_detect: on });
+  }
+
+  /** Stream time (seconds of audio sent) → the video's time when that audio was captured. */
+  private toMediaTime(streamSec: number): number {
+    if (!Number.isFinite(streamSec)) return 0;
+    const i = Math.min(this.frameTimes.length - 1, Math.max(0, Math.floor(streamSec * 10)));
+    if (i < 0) return streamSec;
+    const base = this.frameTimes[i];
+    return Math.round((base + (streamSec * 10 - i) / 10) * 100) / 100;
   }
 
   /** Stops capture first, then ends the server session and closes the connection. */

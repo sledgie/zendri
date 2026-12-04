@@ -74,11 +74,32 @@ export function BrowserPage() {
 
   // Subtitle overlay drawn above the page (desktop browser).
   const overlayVisible = !!capturedTab && capturedTab.id === app.activeTab.id && session.config.subtitlesOn;
+  const cap = session.liveCaption;
+  const { showOriginal, showTranslated, mode } = session.config;
   const overlayStatus =
-    session.status === "starting" ? "Connecting…" : session.status === "paused" ? "Capture paused" : "Capturing tab audio · subtitles need the speech engine (not installed yet)";
+    session.status === "starting"
+      ? "Connecting…"
+      : session.status === "paused"
+        ? "Capture paused"
+        : session.server.speechEngine === "not_installed"
+          ? "Install the speech model in the Language Library for subtitles"
+          : session.server.speechEngine === "error"
+            ? session.server.message ?? "The speech engine couldn't start"
+            : cap
+              ? ""
+              : "Listening…";
+  const overlayOriginal = cap && showOriginal && mode !== "translated" ? cap.original : "";
+  const overlayTranslated = cap && showTranslated && mode !== "original" && cap.translation !== cap.original ? cap.translation : "";
   useEffect(() => {
-    void desktop?.browser.setOverlay({ visible: overlayVisible, status: overlayVisible ? overlayStatus : "" }).catch(() => {});
-  }, [overlayVisible, overlayStatus]);
+    void desktop?.browser
+      .setOverlay({
+        visible: overlayVisible,
+        original: overlayVisible ? overlayOriginal : "",
+        translated: overlayVisible ? overlayTranslated : "",
+        status: overlayVisible ? overlayStatus : "",
+      })
+      .catch(() => {});
+  }, [overlayVisible, overlayOriginal, overlayTranslated, overlayStatus]);
   useEffect(() => () => void desktop?.browser.setOverlay({ visible: false }).catch(() => {}), []);
 
   const onSplitDrag = (dx: number) => {

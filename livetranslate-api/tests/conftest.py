@@ -1,5 +1,9 @@
 from __future__ import annotations
 
+import os
+
+os.environ.setdefault("LT_WARMUP", "0")  # never load the real models implicitly in tests
+
 import pytest
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
@@ -36,6 +40,16 @@ def mem(monkeypatch):
 
         monkeypatch.setattr(importlib.import_module(mod), "hub", fresh, raising=False)
     object.__setattr__(settings, "orphan_grace_seconds", 0)
+    # Default: behave as if no speech model is installed (tests that need one install a fake).
+    from app.speech import EngineStatus, engine
+
+    async def not_installed():
+        return EngineStatus("not_installed")
+
+    monkeypatch.setattr(engine, "ensure_loaded", not_installed)
+    monkeypatch.setattr("app.routers.system.speech_engine_installed", lambda: False)
+    monkeypatch.setattr("app.languages.speech_model_present", lambda: False)
+    monkeypatch.setattr("app.languages.translation_model_present", lambda: False)
     return m
 
 

@@ -1,11 +1,24 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import type { LangCode, MediaItem, MediaSource, SessionConfig, SessionStatus, TranslationRecord } from "../types";
+import type { Cue, LangCode, MediaItem, MediaSource, SessionConfig, SessionStatus, TranslationRecord } from "../types";
 import { useApp } from "./AppContext";
 import { useAuth } from "./AuthContext";
 import { useBackend } from "./BackendContext";
-import { IDLE_CAPTURE, IDLE_SERVER, RealSession, type CaptureState, type ServerState } from "./realSession";
+import { IDLE_CAPTURE, IDLE_SERVER, RealSession, type CaptureState, type LiveSegment, type ServerState } from "./realSession";
+import { LANGUAGES } from "../data/languages";
+
+const APP_LANGS = new Set<string>(LANGUAGES.map((l) => l.code));
+
+/** What the subtitle layers show right now during a real session. */
+export interface LiveCaption {
+  original: string;
+  translation: string;
+  /** Still being spoken: the words (and their quick translation) may still change. */
+  partial: boolean;
+  at: number;
+}
 import { BrowserTabAudioSource, DisplayAudioSource, MediaElementAudioSource, MicrophoneAudioSource, type AudioSource } from "../audio/sources";
 import type { ApiSourceType } from "../platform/api";
+import { hostOf } from "../data/web";
 
 /*
  * Translation session + playback.
@@ -16,7 +29,8 @@ import type { ApiSourceType } from "../platform/api";
  *  - Real media (`media.real`): local files and server videos play in a real <video> element that
  *    drives the clock; browser tabs and shared streams play in their own page. Starting a
  *    translation creates a server session, opens its WebSocket and streams captured audio
- *    (see realSession.ts). Speech recognition and translation arrive in Stage 3.
+ *    (see realSession.ts). The server sends back live words and finished, translated phrases;
+ *    finished phrases become cues on the media (timed to the video when it has a clock).
  *
  * Two contexts keep the 10 Hz clock from re-rendering session-only consumers (status pills,
  * menus, the title bar indicator).
@@ -50,6 +64,8 @@ export interface SessionContextValue {
   /** Use the microphone as this session's audio source (only on explicit request). */
   useMicrophone: boolean;
   setUseMicrophone: (v: boolean) => void;
+  /** Live caption for real sessions (null when nothing has been said recently). */
+  liveCaption: LiveCaption | null;
 }
 
 export interface PlaybackContextValue {
@@ -125,6 +141,14 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [server, setServer] = useState<ServerState>(IDLE_SERVER);
   const [lastError, setLastError] = useState<string | null>(null);
   const [useMicrophone, setUseMicrophone] = useState(false);
+  const [liveCaption, setLiveCaption] = useState<LiveCaption | null>(null);
+  const captionTimer = useRef<number | null>(null);
+  const showCaption = useCallback((c: LiveCaption | null, holdMs?: number) => {
+    if (captionTimer.current) window.clearTimeout(captionTimer.current);
+    captionTimer.current = null;
+    setLiveCaption(c);
+    if (c && holdMs) captionTimer.current = window.setTimeout(() => setLiveCaption(null), holdMs);
+  }, []);
   const realRef = useRef<RealSession | null>(null);
   const elRef = useRef<HTMLVideoElement | null>(null);
 
@@ -192,13 +216,17 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       if (real) void real.end("ended");
       const { prefs, addRecord, toast } = appRef.current;
       const media = s.media;
-      const cueCount = media.cues.filter((c) => c.start <= pbRef.current.time).length;
+      const cueCount = media.real ? media.cues.length : media.cues.filter((c) => c.start <= pbRef.current.time).length;
       const seconds = Math.round(activeSecRef.current);
 
       if (prefs.privacy.keepHistory && seconds >= 1 && s.startedAt) {
+        const recordId = `r-${Date.now().toString(36)}`;
+        // A real session's transcript is saved as its own subtitle file (export, history view).
+        const transcriptId = media.real ? `live:${recordId}` : media.id;
+        if (media.real && media.cues.length) appRef.current.setDraft(transcriptId, media.cues);
         const record: TranslationRecord = {
-          id: `r-${Date.now().toString(36)}`,
-          mediaId: media.id,
+          id: recordId,
+          mediaId: transcriptId,
           title: media.title,
           thumbnail: media.thumbnail,
           sourceType: s.source.type,
@@ -208,7 +236,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
           startedAt: new Date(s.startedAt).toISOString(),
           activeSeconds: seconds,
           mediaDurationSec: media.durationSec,
-          status: media.real ? "stopped" : cueCount > 0 ? "completed" : "stopped",
+          status: cueCount > 0 ? "completed" : "stopped",
           cueCount,
           exports: [],
         };
@@ -221,9 +249,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         toast("Translation stopped", "info");
       }
       activeSecRef.current = 0;
+      showCaption(null);
       setSession((p) => ({ ...p, status: "idle", stage: 0, startedAt: null, detectedLang: null }));
     },
-    [clearTimers],
+    [clearTimers, showCaption],
   );
 
   /* ── Media loading ── */
@@ -300,7 +329,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       if (prefs.privacy.capturePolicy === "never") return failStart('Tab audio capture is turned off in Settings → Privacy ("Never capture").');
       const tab = appRef.current.tabs.find((t) => t.id === real.tabId);
       if (!tab) return failStart("That browser tab was closed.");
-      if (prefs.privacy.capturePolicy === "ask") {
+      const site = hostOf(tab.url);
+      const sitePerm = site ? appRef.current.getPermission(site, "audio") : "ask";
+      if (sitePerm === "block") return failStart(`Tab audio is blocked for ${site}. Change it in the site's permissions (the icon left of the address).`);
+      if (prefs.privacy.capturePolicy === "ask" && sitePerm !== "allow") {
         const ok = await confirm({
           title: `Capture audio from this tab?`,
           message: `Live Translate will capture the sound of "${tab.title || tab.url}" only, until you stop the session. It doesn't capture other tabs, other apps or your microphone. Protected (DRM) streams can't be captured.`,
@@ -328,6 +360,30 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       targetLang: s.config.targetLang,
       subtitleMode: s.config.mode,
       isPlaying: () => (real.kind === "file" || real.kind === "server" ? !!elRef.current && !elRef.current.paused : true),
+      mediaTime: real.kind === "file" || real.kind === "server" ? () => elRef.current?.currentTime ?? null : undefined,
+      autoDetect: s.config.autoDetect,
+      onPartial: (text, translation) => {
+        if (realRef.current !== rs) return;
+        if (text) showCaption({ original: text, translation, partial: true, at: Date.now() }, 6000);
+      },
+      onSegment: (seg: LiveSegment) => {
+        if (realRef.current !== rs) return;
+        const tgt = seg.targetLang;
+        const translations = { en: tgt === "en" ? seg.translation : seg.sourceLang === "en" ? seg.original : seg.translation, [tgt]: seg.translation } as Cue["translations"];
+        if (seg.sourceLang && seg.sourceLang !== tgt) translations[seg.sourceLang] = seg.original;
+        const cue: Cue = { id: seg.id, start: seg.start, end: Math.max(seg.end, seg.start + 0.5), original: seg.original, translations };
+        setSession((p) => {
+          if (!p.media?.real) return p;
+          const cues = [...p.media.cues, cue].sort((a, b) => a.start - b.start);
+          const detected = seg.detectedLang && APP_LANGS.has(seg.detectedLang) ? (seg.detectedLang as LangCode) : p.detectedLang;
+          const next = { ...p, detectedLang: detected, media: { ...p.media, cues } };
+          sessionRef.current = next;
+          return next;
+        });
+        // Long enough to read: 2.5 s plus a little per character.
+        const hold = 2500 + 45 * Math.max(seg.original.length, seg.translation.length);
+        showCaption({ original: seg.original, translation: seg.translation, partial: false, at: Date.now() }, Math.min(hold, 9000));
+      },
       onCapture: setCapture,
       onServer: setServer,
       onWarning: (msg) => appRef.current.toast(msg, "warning"),
@@ -350,7 +406,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       if (realRef.current !== rs) return;
       failStart(err instanceof Error ? err.message : "The translation session couldn't start.");
     }
-  }, [failStart]);
+  }, [failStart, showCaption]);
 
   const useMicRef = useRef(useMicrophone);
   useMicRef.current = useMicrophone;
@@ -391,6 +447,12 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   const updateConfig = useCallback((patch: Partial<SessionConfig>) => {
     setSession((p) => ({ ...p, config: { ...p.config, ...patch } }));
+    if (patch.autoDetect !== undefined) realRef.current?.setAutoDetect(patch.autoDetect);
+    if (patch.originalLang && realRef.current?.sessionId) {
+      void backendRef.current
+        .request(`/api/translations/sessions/${realRef.current.sessionId}`, { method: "PATCH", body: { original_lang: patch.originalLang } })
+        .catch(() => {});
+    }
   }, []);
 
   const setTargetLang = useCallback(
@@ -591,8 +653,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       registerMediaElement,
       useMicrophone,
       setUseMicrophone,
+      liveCaption,
     }),
-    [session, loadMedia, patchMedia, startTranslation, pauseTranslation, resumeTranslation, stopTranslation, setTargetLang, updateConfig, capture, server, lastError, clearError, registerMediaElement, useMicrophone],
+    [session, loadMedia, patchMedia, startTranslation, pauseTranslation, resumeTranslation, stopTranslation, setTargetLang, updateConfig, capture, server, lastError, clearError, registerMediaElement, useMicrophone, liveCaption],
   );
 
   const playbackValue = useMemo<PlaybackContextValue>(

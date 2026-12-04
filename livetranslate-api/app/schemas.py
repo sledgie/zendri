@@ -184,6 +184,8 @@ class GpuStatus(BaseModel):
 
 class SpeechEngineStatus(BaseModel):
     installed: bool
+    state: str = "not_installed"
+    device: Optional[str] = None
     note: str
 
 

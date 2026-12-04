@@ -8,7 +8,8 @@ import { hostOf } from "../../data/web";
 export function browserMediaFor(tab: BrowserTab): MediaItem {
   const host = hostOf(tab.url);
   return {
-    id: `tab:${tab.id}`,
+    // Per tab *and* page: a tab that moves to another page is a different video (title, transcript).
+    id: `tab:${tab.id}:${tab.url}`,
     title: tab.title || host || "Web video",
     fileName: "",
     folder: host,

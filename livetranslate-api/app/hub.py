@@ -2,9 +2,9 @@
 
 - Tracks WebSocket connections per translation session and fans out events to them.
 - Counts received audio and reports processing status.
-- Hands audio frames to the speech pipeline. Stage 2 ships a pipeline that only measures the
-  audio (nothing is transcribed or stored); Stage 3 replaces it with VAD + faster-whisper +
-  translation behind the same interface.
+- Hands audio frames to the session's speech pipeline: app.speech.StreamingPipeline (VAD +
+  faster-whisper + NLLB) when the models are installed, otherwise MeasuringPipeline, which only
+  counts the audio. Nothing is written to disk either way.
 """
 
 from __future__ import annotations
@@ -23,13 +23,16 @@ class SpeechPipeline(Protocol):
     installed: bool
 
     async def feed(self, pcm: bytes) -> None: ...
+    async def flush(self) -> None: ...
     async def close(self) -> None: ...
+    def set_langs(self, source: str | None = None, target: str | None = None) -> None: ...
 
 
 class MeasuringPipeline:
     """Stage 2: no speech engine. Counts audio so clients can see it arrives; keeps nothing."""
 
     installed = False
+    auto_detect = False
 
     def __init__(self) -> None:
         self.bytes = 0
@@ -39,8 +42,14 @@ class MeasuringPipeline:
         self.bytes += len(pcm)
         self.frames += 1
 
+    async def flush(self) -> None:
+        return None
+
     async def close(self) -> None:
         self.bytes = 0
+
+    def set_langs(self, source: str | None = None, target: str | None = None) -> None:
+        return None
 
 
 def pipeline_factory() -> SpeechPipeline:

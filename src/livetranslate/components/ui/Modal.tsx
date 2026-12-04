@@ -90,6 +90,8 @@ export function ConfirmDialog() {
 /** Bottom-right toast stack. */
 export function Toasts() {
   const { toasts, dismissToast } = useApp();
+  // Warnings and errors must be seen: the web page view would otherwise be drawn over them.
+  useCoversBrowser(toasts.some((t) => t.tone === "warning" || t.tone === "danger"));
   return (
     <div className="pointer-events-none fixed bottom-4 right-4 z-[100] flex w-[340px] max-w-[calc(100%-2rem)] flex-col gap-2">
       {toasts.map((t) => {

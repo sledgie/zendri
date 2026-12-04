@@ -34,7 +34,8 @@ export function TranscriptPanel({ compact = false, className }: { compact?: bool
       .filter(({ c }) => !q || c.original.toLowerCase().includes(q) || translationFor(c, config.targetLang).text.toLowerCase().includes(q));
   }, [cues, query, config.targetLang]);
 
-  const processedCount = translating ? cues.filter((c) => time >= c.start + TIMING.processing).length : 0;
+  // Real sessions only receive phrases once they're translated; sample clips reveal theirs over time.
+  const processedCount = media?.real ? cues.length : translating ? cues.filter((c) => time >= c.start + TIMING.processing).length : 0;
 
   if (!media) {
     return (

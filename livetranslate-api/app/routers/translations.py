@@ -75,8 +75,16 @@ async def apply_patch(user: User, store: Store, session_id: str, body: Translati
         await hub.broadcast(session_id, {"type": "session", "session": TranslationSession.model_validate(updated).model_dump(mode="json")})
         await hub.drop(session_id)
     else:
+        live = hub.sessions.get(session_id)
+        if live:
+            live.pipeline.set_langs(patch.get("original_lang"), patch.get("target_lang"))
         await hub.broadcast(session_id, {"type": "session", "session": TranslationSession.model_validate(updated).model_dump(mode="json")})
     return updated
+
+
+def _segments(session_id: str) -> int:
+    live = hub.sessions.get(session_id)
+    return getattr(live.pipeline, "segments", 0) if live else 0
 
 
 async def _record_history(user: User, store: Store, s: dict) -> None:
@@ -95,8 +103,7 @@ async def _record_history(user: User, store: Store, s: dict) -> None:
                 "original_lang": s["original_lang"],
                 "target_lang": s["target_lang"],
                 "duration_sec": max(0.0, (end - start).total_seconds()),
-                # No speech engine yet, so a session can't "complete" a translation.
-                "status": "failed" if s["status"] == "failed" else "stopped",
+                "status": "failed" if s["status"] == "failed" else "completed" if _segments(s["id"]) else "stopped",
             },
         )
     except HTTPException as exc:

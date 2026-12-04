@@ -8,7 +8,7 @@
  */
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from "@playwright/test";
 import { spawn, type ChildProcess } from "node:child_process";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import os from "node:os";
@@ -34,7 +34,11 @@ const PAGES: Record<string, string> = {
     <h1>Tone page</h1><video id="v" src="/clip.webm" loop autoplay style="width:320px"></video>
     <script>document.getElementById("v").play().catch(()=>{});</script></body>`,
   "/page2.html": `<!doctype html><title>Second page</title><h1>Second page</h1>`,
+  "/speech.html": `<!doctype html><title>Speech page</title><body style="background:#123;color:#fff;font:16px sans-serif">
+    <h1>Speech page</h1><video id="v" src="/speech.wav" loop style="width:320px;height:60px"></video></body>`,
 };
+const SPEECH_WAV = path.join(ROOT, "livetranslate-api", "tests", "speech_en.wav");
+const HAVE_MODELS = existsSync(path.join(ROOT, "livetranslate-api", "models", "speech", "large-v3-turbo", "model.bin"));
 
 function supabaseStorageKey() {
   const env = readFileSync(path.join(ROOT, ".env.production"), "utf8");
@@ -70,6 +74,11 @@ test.describe.configure({ mode: "serial" });
 test.beforeAll(async () => {
   site = createServer((req, res) => {
     const p = (req.url ?? "/").split("?")[0];
+    if (p === "/speech.wav") {
+      const buf = readFileSync(SPEECH_WAV);
+      res.writeHead(200, { "content-type": "audio/wav", "content-length": buf.length });
+      return res.end(buf);
+    }
     if (p === "/clip.webm") {
       const buf = readFileSync(VIDEO);
       res.writeHead(200, { "content-type": "video/webm", "content-length": buf.length, "access-control-allow-origin": "*" });
@@ -234,13 +243,19 @@ test("splitter resizes, collapses and restores the panel", async () => {
   await page.keyboard.press("ArrowLeft");
   await page.keyboard.press("ArrowLeft");
   await waitFor(async () => (await value()) !== start);
-  const box = (await sep.boundingBox())!;
-  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-  await page.mouse.down();
-  await page.mouse.move(box.x - 120, box.y + box.height / 2, { steps: 8 });
-  await page.mouse.up();
+  // Drag: try both directions (whichever side has room), it must follow the pointer.
+  const before = await value();
+  const drag = async (dx: number) => {
+    const b = (await sep.boundingBox())!;
+    await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(b.x + b.width / 2 + dx, b.y + b.height / 2, { steps: 8 });
+    await page.mouse.up();
+  };
+  await drag(-120);
+  if (Math.abs((await value()) - before) < 40) await drag(240);
   const dragged = await value();
-  expect(Math.abs(dragged - box.x)).toBeGreaterThan(40);
+  expect(Math.abs(dragged - before)).toBeGreaterThan(40);
   await sep.dblclick(); // reset to the default size
   await waitFor(async () => Math.abs((await value()) - dragged) > 20);
 });
@@ -285,6 +300,21 @@ test("opens and plays a local video file", async () => {
   expect(JSON.stringify(recent)).not.toContain(TMP);
 });
 
+test("Start in the browser panel while signed out explains why", async () => {
+  await nav("Web Browser");
+  const address = page.getByRole("textbox", { name: "Address and search" });
+  await address.fill(`${SITE}/tone.html`);
+  await address.press("Enter");
+  const tone = await tabPage("/tone.html");
+  await tone.evaluate(() => (document.getElementById("v") as HTMLVideoElement).play());
+  await page.getByRole("button", { name: /Translate This Video/ }).first().click();
+  await page.getByRole("button", { name: /Start translation/ }).first().click();
+  await expect(page.getByText("Sign in to the Family Cloud to start a translation session.").first()).toBeVisible();
+  // The page view steps aside while the warning shows, so the message isn't hidden under it.
+  const tabs = await page.evaluate(() => window.liveTranslate!.browser.list());
+  expect(tabs.length).toBeGreaterThan(0);
+});
+
 test("captures one tab's audio, streams it to the server and stops cleanly", async () => {
   // Sign in: a session for the test user (the test API accepts only this token).
   await page.evaluate(
@@ -314,16 +344,17 @@ test("captures one tab's audio, streams it to the server and stops cleanly", asy
   await address.press("Enter");
   const tone = await tabPage("/tone.html");
   await tone.evaluate(() => (document.getElementById("v") as HTMLVideoElement).play());
-  await expect(page.getByRole("button", { name: /Translate This Video/ })).toBeVisible();
-  await page.getByRole("button", { name: /Translate This Video/ }).click();
-
-  await nav("Live Translator");
-  await page.getByRole("button", { name: /Start translation/ }).click();
+  await expect(page.getByRole("button", { name: /Translate This Video/ }).first()).toBeVisible();
+  await page.getByRole("button", { name: /Translate This Video/ }).first().click();
+  // Start from the browser page's own translation panel (the path people actually use).
+  await page.getByRole("button", { name: /Start translation/ }).first().click();
   const consent = page.getByRole("dialog");
   await expect(consent).toContainText("Capture audio from this tab?");
   await consent.getByRole("button", { name: "Capture tab audio" }).click();
 
   await expect(page.getByTestId("capture-indicator")).toBeVisible();
+  await expect(page.getByTestId("real-pipeline")).toContainText("WebSocket connected");
+  await nav("Live Translator");
   await expect(page.getByTestId("server-received")).toContainText(/Server received [1-9]/, { timeout: 30_000 });
   const level = await page.getByTestId("level-meter").first().locator("span").evaluate((el) => parseFloat((el as HTMLElement).style.width));
   expect(level).toBeGreaterThan(0); // real sound, not silence
@@ -335,4 +366,53 @@ test("captures one tab's audio, streams it to the server and stops cleanly", asy
   await page.getByRole("button", { name: "Stop" }).click();
   await expect(page.getByTestId("capture-indicator")).toBeHidden();
   await waitFor(async () => (await (await fetch(`http://127.0.0.1:${API_PORT}/__test__/sessions`)).json()).at(-1).status === "ended");
+});
+
+test("live subtitles: real speech in a tab is transcribed and translated on the server", async () => {
+  test.skip(!HAVE_MODELS, "speech models not installed");
+  test.setTimeout(120_000);
+  await nav("Web Browser");
+  const address = page.getByRole("textbox", { name: "Address and search" });
+  await address.fill(`${SITE}/speech.html`);
+  await address.press("Enter");
+  const speech = await tabPage("/speech.html");
+  await speech.evaluate(() => (document.getElementById("v") as HTMLVideoElement).play());
+  await page.getByRole("button", { name: /Translate This Video/ }).first().click();
+  await page.getByRole("button", { name: /Start translation/ }).first().click();
+  const consent = page.getByRole("dialog");
+  if (await consent.isVisible().catch(() => false)) await consent.getByRole("button", { name: "Capture tab audio" }).click();
+  await expect(page.getByTestId("capture-indicator")).toBeVisible();
+
+  // Translate into Japanese: change the running session's target language on the server.
+  const sessions = await (await fetch(`http://127.0.0.1:${API_PORT}/__test__/sessions`)).json();
+  const sid = sessions.at(-1).id;
+  const r = await fetch(`http://127.0.0.1:${API_PORT}/api/translations/sessions/${sid}`, {
+    method: "PATCH",
+    headers: { Authorization: "Bearer e2e-test-token", "Content-Type": "application/json" },
+    body: JSON.stringify({ target_lang: "ja" }),
+  });
+  expect(r.ok).toBe(true);
+
+  // The overlay drawn over the web page shows the recognised words.
+  const overlay = await (async () => {
+    let o: Page | undefined;
+    await waitFor(async () => {
+      o = app.windows().find((w) => w.url().startsWith("data:text/html"));
+      return !!o;
+    });
+    return o!;
+  })();
+  await expect(overlay.locator("#box")).toContainText(/tea house|Kyoto|green tea|morning/i, { timeout: 60_000 });
+  // And the translated line arrives (Japanese).
+  await expect(overlay.locator("#box")).toContainText(/[぀-ヿ一-龯]/, { timeout: 30_000 });
+
+  // The Translation panel's transcript and pipeline show it too.
+  await expect(page.getByTestId("real-pipeline")).toContainText(/Whisper \+ NLLB on the GPU · [1-9]/);
+
+  await page.getByRole("button", { name: "Stop" }).first().click();
+  await expect(page.getByTestId("capture-indicator")).toBeHidden();
+  // The transcript was saved with the history record.
+  await nav("Translation History");
+  await expect(page.getByText(/Speech page/).first()).toBeVisible();
+  await expect(page.getByText(/Tone page/)).toHaveCount(1); // the earlier session keeps its own entry
 });

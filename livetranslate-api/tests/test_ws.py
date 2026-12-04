@@ -112,3 +112,43 @@ def test_orphaned_session_is_ended(client):
         time.sleep(0.05)
     assert client.get(f"/api/translations/sessions/{sid}", headers=h(ALICE)).json()["status"] == "ended"
     assert client.get("/api/system/status", headers=h(ALICE)).json()["active_translation_sessions"] == 0
+
+
+def test_ws_streams_subtitles_when_engine_installed(client, monkeypatch):
+    import app.routers.ws as ws_mod
+    import app.speech as speech_mod
+
+    from .fake_engine import FakeEngine, frames, silence, tone
+
+    fake = FakeEngine()
+    monkeypatch.setattr(ws_mod, "engine", fake)
+    real_init = speech_mod.StreamingPipeline.__init__
+
+    def init(self, emit, src, tgt, eng=None):
+        real_init(self, emit, src, tgt, fake)
+
+    monkeypatch.setattr(speech_mod.StreamingPipeline, "__init__", init)
+    sid = _session(client)
+    with client.websocket_connect(f"/ws/translations/{sid}") as ws:
+        ws.send_json({"type": "auth", "token": ALICE.token})
+        ready = ws.receive_json()
+        assert ready["speech_engine"] == "ready"
+        import numpy as np
+
+        for f in frames(np.concatenate([tone(1.5), silence(1.0)])):
+            ws.send_bytes(f)
+        seen = []
+        while not any(m.get("type") == "segment" for m in seen):
+            seen.append(ws.receive_json())
+        seg = [m for m in seen if m["type"] == "segment"][0]
+        assert seg["source_lang"] == "ja" and seg["target_lang"] == "en" and seg["translation"].startswith("[en]")
+        # Changing the target language reaches the running pipeline.
+        client.patch(f"/api/translations/sessions/{sid}", json={"target_lang": "es"}, headers=h(ALICE))
+        for f in frames(np.concatenate([tone(1.0), silence(1.0)])):
+            ws.send_bytes(f)
+        segs = []
+        while len(segs) < 1:
+            m = ws.receive_json()
+            if m.get("type") == "segment":
+                segs.append(m)
+        assert segs[0]["target_lang"] == "es"

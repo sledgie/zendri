@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from "react";
-import { Captions, Clapperboard, Languages, Lock, Mic, PanelRightClose, PanelRightOpen, Play, Subtitles, Globe } from "lucide-react";
+import { useRef } from "react";
+import { Captions, Clapperboard, Languages, PanelRightClose, PanelRightOpen, Subtitles, Globe, Volume2 } from "lucide-react";
 import { useApp } from "../../state/AppContext";
 import { useSession } from "../../state/SessionContext";
 import { useElementSize } from "../../hooks/useDom";
@@ -8,16 +8,14 @@ import { Button, IconButton, Tip } from "../../components/ui/primitives";
 import { Splitter } from "../../components/ui/Splitter";
 import { TranslationControls } from "../../components/translation/TranslationControls";
 import { TranscriptPanel } from "../../components/translation/TranscriptPanel";
-import { getMedia } from "../../data/media";
-import { siteForUrl, videoForUrl } from "../../data/web";
-import { fmtClock } from "../../lib/format";
-import { useTranslateThis } from "./useTranslateThis";
+import { hostOf, NEW_TAB_QUICK_LINKS } from "../../data/web";
+import { browserMediaFor, useTranslateThis } from "./useTranslateThis";
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
 /**
- * Translation column for the browser workspace. Tracks the active tab's video,
- * asks for tab-audio permission before capture, and can collapse to a rail.
+ * Translation column for the browser workspace. Tracks the active tab's video (detected in the
+ * page) and can collapse to a rail. Consent for tab audio is asked when the session starts.
  */
 export function TranslationPanel({ collapsed, width }: { collapsed: boolean; width: number }) {
   const app = useApp();
@@ -27,20 +25,16 @@ export function TranslationPanel({ collapsed, width }: { collapsed: boolean; wid
   const { height } = useElementSize(splitRef);
   const ratioRef = useRef(app.layout.controlsRatio);
   ratioRef.current = app.layout.controlsRatio;
-  const [promptOpen, setPromptOpen] = useState(false);
-
   const compact = width < 340;
   const tab = app.activeTab;
-  const site = siteForUrl(tab.url);
-  const pageMedia = getMedia(videoForUrl(tab.url));
+  const pageHasMedia = !!tab.native && ((tab.videoCount ?? 0) > 0 || !!tab.audible);
+  const pageMedia = pageHasMedia ? browserMediaFor(tab) : null;
+  const pageHost = hostOf(tab.url);
   const sessionRunning = session.status !== "idle";
   const sessionHere = sessionRunning && session.source?.tabId === tab.id;
   const sessionElsewhere = sessionRunning && session.source?.type === "browser" && session.source?.tabId !== tab.id;
-  const host = session.source?.host ?? site?.host ?? "";
   const { transcriptVisible, controlsRatio } = app.layout;
   const showConfig = app.configOpen || sessionHere;
-
-  useEffect(() => setPromptOpen(false), [tab.id]);
 
   const dotClass =
     session.status === "active" ? "bg-live anim-live" : session.status === "paused" ? "bg-warn" : session.status === "starting" ? "bg-gold" : "bg-ink-3/50";
@@ -48,19 +42,6 @@ export function TranslationPanel({ collapsed, width }: { collapsed: boolean; wid
   const expand = () => {
     app.setExpandedPanelHidden(false);
     app.patchLayout({ translationCollapsed: false, preset: app.layout.preset });
-  };
-
-  /* Permission gate: tab audio is only captured after the user allows it for this site. */
-  const requestStart = (): boolean => {
-    if (session.source?.type !== "browser") return true;
-    const perm = app.getPermission(host, "audio");
-    if (perm === "allow") return true;
-    if (perm === "block") {
-      app.toast(`Tab audio is blocked for ${site?.name ?? host}. Change it under site permissions.`, "warning");
-      return false;
-    }
-    setPromptOpen(true);
-    return false;
   };
 
   if (collapsed) {
@@ -121,29 +102,37 @@ export function TranslationPanel({ collapsed, width }: { collapsed: boolean; wid
               </span>
               <p className="mt-2.5 text-[12.5px] font-semibold text-ink">No video on this page</p>
               <p className="mx-auto mt-1 max-w-[260px] text-[11.5px] leading-snug text-ink-3">
-                Open a video on a supported site in the browser. Its translate option appears here.
+                Open a page with a video and start playing it. Its translate option appears here.
               </p>
               <div className="mt-3 flex flex-wrap justify-center gap-1.5">
-                <Button size="xs" variant="secondary" icon={Globe} onClick={() => app.navigateTab(tab.id, "https://koistream.tv/")}>
-                  KoiStream
-                </Button>
-                <Button size="xs" variant="secondary" icon={Globe} onClick={() => app.navigateTab(tab.id, "https://kyoto-guide.org/tea-ceremony")}>
-                  Kyoto Guide
-                </Button>
+                {NEW_TAB_QUICK_LINKS.slice(0, 2).map((l) => (
+                  <Button key={l.url} size="xs" variant="secondary" icon={Globe} onClick={() => app.navigateTab(tab.id, l.url)}>
+                    {l.title}
+                  </Button>
+                ))}
               </div>
             </div>
           ) : (
             <div className="rounded-xl border border-stroke bg-panel p-3">
               <div className="flex gap-3">
-                <img src={pageMedia.thumbnail} alt="" className="aspect-video w-[104px] shrink-0 rounded-md object-cover" />
+                <span className="flex aspect-video w-[104px] shrink-0 items-center justify-center overflow-hidden rounded-md bg-black">
+                  {tab.favicon ? <img src={tab.favicon} alt="" className="size-7" /> : <Globe className="size-6 text-white/40" />}
+                </span>
                 <div className="min-w-0 flex-1">
                   <p className="line-clamp-2 text-[12.5px] font-semibold leading-snug text-ink">{pageMedia.title}</p>
                   <p className="mt-1 truncate text-[11px] text-ink-3">
-                    {site?.name ?? "Web"} · {fmtClock(pageMedia.durationSec)}
+                    {pageHost || "Web page"}
                   </p>
                   <div className="mt-1.5 flex items-center gap-1.5 text-[11px] text-ink-3">
-                    <span className="mono rounded bg-ink/8 px-1 font-semibold text-ink-2">{pageMedia.sourceLang.toUpperCase()}</span>
-                    detected speech
+                    {tab.audible ? (
+                      <>
+                        <Volume2 className="size-3.5 text-live" /> Playing sound
+                      </>
+                    ) : (
+                      <>
+                        <Clapperboard className="size-3.5" /> {tab.videoCount ?? 0} video{tab.videoCount === 1 ? "" : "s"} on the page
+                      </>
+                    )}
                   </div>
                 </div>
               </div>
@@ -174,29 +163,9 @@ export function TranslationPanel({ collapsed, width }: { collapsed: boolean; wid
             </div>
           )}
 
-          {promptOpen && (
-            <AudioPermissionPrompt
-              siteName={site?.name ?? host}
-              onBlock={() => {
-                app.setPermission(host, "audio", "block");
-                setPromptOpen(false);
-                app.toast("Tab audio blocked for this site.", "info");
-              }}
-              onOnce={() => {
-                setPromptOpen(false);
-                session.startTranslation();
-              }}
-              onAlways={() => {
-                app.setPermission(host, "audio", "allow");
-                setPromptOpen(false);
-                session.startTranslation();
-              }}
-            />
-          )}
-
           {showConfig && (
             <div className="space-y-4 pt-1">
-              <TranslationControls variant={compact ? "compact" : "full"} onBeforeStart={requestStart} />
+              <TranslationControls variant={compact ? "compact" : "full"} />
             </div>
           )}
         </div>
@@ -220,48 +189,6 @@ export function TranslationPanel({ collapsed, width }: { collapsed: boolean; wid
           </>
         )}
       </div>
-    </div>
-  );
-}
-
-function AudioPermissionPrompt({
-  siteName,
-  onBlock,
-  onOnce,
-  onAlways,
-}: {
-  siteName: string;
-  onBlock: () => void;
-  onOnce: () => void;
-  onAlways: () => void;
-}) {
-  return (
-    <div className="anim-slide-up space-y-3 rounded-xl border border-gold/40 bg-gold/8 p-3.5">
-      <div className="flex gap-2.5">
-        <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-gold/16 text-gold">
-          <Mic className="size-4" strokeWidth={2} />
-        </span>
-        <div className="min-w-0">
-          <p className="text-[12.5px] font-semibold text-ink">Allow tab audio capture?</p>
-          <p className="mt-0.5 text-[11.5px] leading-relaxed text-ink-2">
-            Live Translate would listen to audio from {siteName}'s tab to create subtitles on your server. Raw audio isn't kept by default, and you can stop it at any time.
-          </p>
-        </div>
-      </div>
-      <div className="flex flex-wrap items-center gap-1.5">
-        <Button size="sm" variant="ghost" onClick={onBlock}>
-          Block
-        </Button>
-        <Button size="sm" variant="secondary" onClick={onOnce}>
-          Allow once
-        </Button>
-        <Button size="sm" variant="primary" icon={Lock} onClick={onAlways}>
-          Always for {siteName}
-        </Button>
-      </div>
-      <p className="flex items-center gap-1.5 text-[10.5px] text-ink-3">
-        <Play className="size-3" /> Permission decisions are stored per site under Settings → Privacy.
-      </p>
     </div>
   );
 }

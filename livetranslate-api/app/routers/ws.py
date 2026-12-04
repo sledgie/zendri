@@ -2,16 +2,19 @@
 
 Protocol (JSON text frames unless noted):
   client → {"type":"auth","token":"<supabase access token>"}     must be first, within 10 s
-  server → {"type":"ready","session":{...},"speech_engine":"not_installed"|"ready"}
+  server → {"type":"ready","session":{...},"speech_engine":"ready"|"not_installed"|"error","engine_device":"cuda"|"cpu"|null}
   client → {"type":"audio_format","format":"pcm_s16le","sample_rate":16000,"channels":1,"frame_ms":100,"source_kind":"..."}
   client → binary frames: 16 kHz mono PCM16 little-endian (≤ 64 KB each)
   client → {"type":"source_status","state":"running"|"paused"|"stopped","message":...}
   client → {"type":"ping"}                                        server → {"type":"pong"}
-  server → {"type":"processing","received_seconds":12.3,"frames":123,"speech_engine":"not_installed"}  (≈ 1/s)
+  server → {"type":"processing","received_seconds":12.3,"frames":123,"speech_engine":"ready","segments":4,"latency_ms":420}  (≈ 1/s)
+  server → {"type":"partial","text":"...","start":s}                  live words while someone speaks
+  server → {"type":"segment","id":"...","start":s,"end":s,"original":"...","translation":"...",...}
+           (times are seconds of audio received in this session)
   server → {"type":"session","session":{...}}                    after any status change
   server → {"type":"error","message":"..."}
 Close codes: 4400 bad message, 4401 auth failed, 4403 not allowed, 4404 unknown session, 4408 auth timeout.
-Audio is only measured in Stage 2; it is never written to disk or the database.
+Audio is processed in memory only; it is never written to disk or the database.
 """
 
 from __future__ import annotations
@@ -25,7 +28,7 @@ from fastapi import APIRouter, HTTPException, WebSocket, WebSocketDisconnect
 from ..auth import verify_token
 from ..config import settings
 from ..hub import hub
-from ..languages import speech_engine_installed
+from ..speech import StreamingPipeline, engine
 from ..schemas import TranslationSession, TranslationSessionPatch
 from ..store import get_store
 from .translations import apply_patch
@@ -78,8 +81,25 @@ async def translation_socket(ws: WebSocket, session_id: str) -> None:
         return
 
     live = await hub.join(session_id, user.id, ws, msg["token"])
-    engine = "ready" if speech_engine_installed() else "not_installed"
-    await ws.send_json({"type": "ready", "session": TranslationSession.model_validate(row).model_dump(mode="json"), "speech_engine": engine})
+    st = await engine.ensure_loaded()
+    engine_state = st.state if st.state in ("ready", "error") else "not_installed"
+    if engine_state == "ready" and not isinstance(live.pipeline, StreamingPipeline):
+
+        async def emit(m: dict, sid: str = session_id) -> None:
+            await hub.broadcast(sid, m)
+
+        await live.pipeline.close()
+        live.pipeline = StreamingPipeline(emit, row["original_lang"], row["target_lang"])
+    await ws.send_json(
+        {
+            "type": "ready",
+            "session": TranslationSession.model_validate(row).model_dump(mode="json"),
+            "speech_engine": engine_state,
+            "engine_device": st.device,
+            "engine_message": st.message,
+        }
+    )
+
     try:
         while True:
             event = await ws.receive()
@@ -98,8 +118,17 @@ async def translation_socket(ws: WebSocket, session_id: str) -> None:
                 now = time.monotonic()
                 if now - live.last_report >= 1.0:
                     live.last_report = now
+                    p = live.pipeline
+                    lat = getattr(p, "latency", [])
                     await ws.send_json(
-                        {"type": "processing", "received_seconds": round(live.received_bytes / BYTES_PER_SECOND, 2), "frames": live.frames, "speech_engine": engine}
+                        {
+                            "type": "processing",
+                            "received_seconds": round(live.received_bytes / BYTES_PER_SECOND, 2),
+                            "frames": live.frames,
+                            "speech_engine": engine_state,
+                            "segments": getattr(p, "segments", 0),
+                            "latency_ms": round(sum(lat) / len(lat) * 1000) if lat else None,
+                        }
                     )
                 continue
             text = event.get("text")
@@ -118,10 +147,17 @@ async def translation_socket(ws: WebSocket, session_id: str) -> None:
                     await ws.send_json({"type": "error", "message": "Only 16 kHz mono pcm_s16le audio is accepted"})
                 else:
                     live.audio_format = {"sample_rate": 16000, "channels": 1, "encoding": "pcm_s16le"}
+                    if "auto_detect" in m:
+                        live.pipeline.auto_detect = bool(m["auto_detect"])
+            elif kind == "options":
+                if "auto_detect" in m:
+                    live.pipeline.auto_detect = bool(m["auto_detect"])
             elif kind == "source_status":
                 state = m.get("state")
                 if state in ("running", "paused", "stopped", "idle"):
                     live.source_state = state
+                    if state in ("paused", "stopped"):
+                        await live.pipeline.flush()  # finish the phrase in progress
             else:
                 await ws.send_json({"type": "error", "message": f"Unknown message type: {kind}"})
     except WebSocketDisconnect:

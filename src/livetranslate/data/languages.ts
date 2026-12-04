@@ -3,7 +3,7 @@ import type { Language, LangCode } from "../types";
 export const LANGUAGES: Language[] = [
   { code: "en", name: "English", native: "English", model: "installed", speech: "full", availability: "ready", modelSize: "310 MB", quality: 5, note: "Primary output language for family viewing" },
   { code: "ja", name: "Japanese", native: "日本語", model: "installed", speech: "full", availability: "ready", modelSize: "1.1 GB", quality: 4, note: "Optimised for anime, documentaries and news" },
-  { code: "fil", name: "Filipino", native: "Filipino", model: "available", speech: "limited", availability: "ready", modelSize: "740 MB", quality: 3, note: "Mixed Tagalog-English speech is supported" },
+  { code: "fil", name: "Filipino (Tagalog)", native: "Tagalog", model: "available", speech: "limited", availability: "ready", modelSize: "740 MB", quality: 3, note: "Mixed Tagalog-English speech is supported" },
   { code: "zh", name: "Mandarin Chinese", native: "普通话 (中文)", model: "installed", speech: "full", availability: "ready", modelSize: "1.4 GB", quality: 4, note: "Simplified and Traditional script output" },
   { code: "ko", name: "Korean", native: "한국어", model: "installed", speech: "full", availability: "ready", modelSize: "960 MB", quality: 4, note: "Good with fast conversational speech" },
   { code: "fr", name: "French", native: "Français", model: "installed", speech: "full", availability: "ready", modelSize: "820 MB", quality: 5, note: "Strong performance on documentaries" },
