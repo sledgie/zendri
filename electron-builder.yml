@@ -1,0 +1,40 @@
+# Live Translate desktop app (Windows). Build: npm run desktop:dist  → release/
+appId: space.zendri.livetranslate
+productName: Live Translate
+copyright: Copyright © 2026 Zendri Space
+directories:
+  output: release
+  buildResources: electron/resources
+files:
+  - dist/**
+  - dist-electron/**
+  - electron/resources/**
+  - package.json
+  - "!**/*.map"
+  - "!node_modules/**"
+# Only the bundled main/preload and the built renderer ship; no node_modules are needed at runtime.
+npmRebuild: false
+asar: true
+extraMetadata:
+  main: dist-electron/main.cjs
+  version: 0.2.0
+win:
+  target:
+    - target: nsis
+      arch: [x64]
+  icon: electron/resources/icon.png
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  shortcutName: Live Translate
+electronFuses:
+  runAsNode: false
+  enableCookieEncryption: true
+  enableNodeOptionsEnvironmentVariable: false
+  enableNodeCliInspectArguments: false
+  enableEmbeddedAsarIntegrityValidation: true
+  onlyLoadAppFromAsar: true
+# Updates: not published yet. Set a provider (e.g. generic URL or GitHub) here to enable electron-updater.
+publish: null

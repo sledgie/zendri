@@ -9,7 +9,14 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit -p . && tsc --noEmit -p tsconfig.electron.json",
+    "desktop:build-main": "node scripts/build-electron.mjs",
+    "desktop:dev": "node scripts/electron-dev.mjs",
+    "desktop:start": "vite build && node scripts/build-electron.mjs && electron .",
+    "desktop:dist": "vite build && node scripts/build-electron.mjs && electron-builder --win --config electron-builder.yml",
+    "test": "vitest run tests/unit",
+    "test:e2e": "vite build && node scripts/build-electron.mjs && playwright test"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.120.0",
@@ -20,13 +27,24 @@
     "tailwind-merge": "3.4.0"
   },
   "devDependencies": {
+    "@playwright/test": "^1.65.2",
     "@tailwindcss/vite": "4.1.17",
     "@types/node": "22.19.17",
     "@types/react": "19.2.7",
     "@types/react-dom": "19.2.3",
     "@vitejs/plugin-react": "5.1.1",
+    "electron": "^45.6.1",
+    "electron-builder": "^26.18.0",
+    "esbuild": "^0.28.2",
     "tailwindcss": "4.1.17",
     "typescript": "5.9.3",
-    "vite": "7.3.7"
-  }
+    "vite": "7.3.7",
+    "vitest": "^5.1.2"
+  },
+  "allowScripts": {
+    "esbuild@0.28.2": true,
+    "electron-winstaller@5.4.0": true
+  },
+  "description": "Zendri Space family cloud web app and the Live Translate desktop app",
+  "main": "dist-electron/main.cjs"
 }

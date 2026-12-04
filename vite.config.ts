@@ -9,7 +9,7 @@ const __dirname = path.dirname(__filename);
 
 // Dev/preview servers: send "/phoneviewer" and "/app" to their folders (static hosts do this themselves).
 const addSlash: Connect.NextHandleFunction = (req, res, next) => {
-  for (const dir of ["/phoneviewer", "/app"]) {
+  for (const dir of ["/phoneviewer", "/app", "/livetranslate"]) {
     if (req.url === dir || req.url?.startsWith(`${dir}?`)) {
       res.writeHead(301, { Location: req.url.replace(dir, `${dir}/`) }).end();
       return;
@@ -35,7 +35,9 @@ export default defineConfig({
     },
   },
   build: {
-    // Separate pages: the landing page at "/", the Zendri Space app at "/app/" and the device viewer at "/phoneviewer/".
+    // Audio worklets must load from a real file: the desktop CSP (script-src 'self') blocks data: URLs.
+    assetsInlineLimit: (file: string) => (file.endsWith(".js") ? false : undefined),
+    // Separate pages: the landing page at "/", the Zendri Space app at "/app/", the device viewer at "/phoneviewer/" and Live Translate at "/livetranslate/".
     // The paths stay relative on purpose. Hosts like Dokploy/Nixpacks build in a folder named
     // "/app", and Vite then reads an absolute "/app/index.html" as "<root>/app/index.html"
     // (our app page), so the landing page was never built. Relative entries can't be misread.
@@ -44,6 +46,7 @@ export default defineConfig({
         main: "index.html",
         app: "app/index.html",
         phoneviewer: "phoneviewer/index.html",
+        livetranslate: "livetranslate/index.html",
       },
     },
   },

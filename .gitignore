@@ -8,3 +8,10 @@ agent/.env
 agent/agent.log
 agent/.thumbs/
 .taste-skill/
+dist-electron/
+release/
+test-results/
+playwright-report/
+livetranslate-api/.venv/
+livetranslate-api/**/__pycache__/
+livetranslate-api/.env

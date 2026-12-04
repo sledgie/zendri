@@ -17,6 +17,7 @@ import { fileURLToPath } from "node:url";
 import { contentType, LINK_TTL_SECONDS, makeLinkToken, readLinkToken } from "./links.ts";
 import { canThumbnail, thumbnailFor } from "./thumbs.ts";
 import { createSession, deleteSession, downloadPicked, durationMs, getSession, GoogleError, listPicked, validSessionId, type PickedItem } from "./google.ts";
+import { proxyLiveTranslate, proxyLiveTranslateUpgrade } from "./ltproxy.ts";
 import { ensureFamilyFolder, ensureMemberFolder, inside, kindFromName, nameProblem, serialized, uniqueName } from "./folders.ts";
 
 function required(name: string): string {
@@ -604,6 +605,7 @@ function importStatus(c: Caller, id: string) {
 }
 
 const server = createServer(async (req, res) => {
+  if (proxyLiveTranslate(req, res)) return; // Live Translate API (does its own CORS + auth)
   cors(req, res);
   if (req.method === "OPTIONS") {
     res.writeHead(204).end();
@@ -685,6 +687,10 @@ const server = createServer(async (req, res) => {
 
 // Big uploads over a home connection can take a long time; don't cut them off.
 server.requestTimeout = 0;
+
+server.on("upgrade", (req, socket, head) => {
+  if (!proxyLiveTranslateUpgrade(req, socket, head)) socket.destroy();
+});
 
 server.listen(PORT, () => {
   console.log(`Zendri Space agent on http://localhost:${PORT}, storing files in ${ROOT}`);
