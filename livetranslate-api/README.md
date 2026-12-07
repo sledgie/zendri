@@ -83,6 +83,31 @@ NLLB-200 is licensed CC-BY-NC 4.0: fine for family use, not for commercial use.
 The web app finds the API at `VITE_LT_API_URL`, else `VITE_HOMEROOM_AGENT_URL + /lt`.
 For server-video playback in the **desktop** app, add `lt-app://bundle` to the agent's `ALLOWED_ORIGINS` (video links are signed by the agent).
 
+## 360° photo stitching (`/360stitch/` page)
+
+The `/360stitch/` page guides a phone through ~30 photos using its motion sensors, uploads each photo with the phone's rotation while the person shoots, and this API stitches them into an equirectangular JPEG with Photo Sphere (GPano) metadata. Code: `app/stitch/` (`geometry.py` and `align.py` are NumPy only, `pipeline.py` uses OpenCV), routes in `app/routers/stitch.py`.
+
+Needs OpenCV in the venv (an existing venv doesn't pick it up by itself):
+
+```powershell
+.venv\Scripts\pip install -r requirements.txt   # adds opencv-python-headless
+# then restart the API (start-api.cmd)
+```
+
+| Method | Path | |
+|---|---|---|
+| GET | `/api/stitch/status` | `ready` is false until OpenCV is installed |
+| POST | `/api/stitch/jobs` | `{"fov_deg":65}` → job (id is the only key) |
+| POST / DELETE | `/api/stitch/jobs/{id}/shots/{n}?r=<9 numbers>` | raw JPEG body; `r` = device→world rotation, row by row |
+| POST | `/api/stitch/jobs/{id}/start` | `{"width":4096\|6144\|8192}` |
+| GET | `/api/stitch/jobs/{id}` | state, progress, stage, result (photos matched, measured FOV, coverage, warnings) |
+| GET | `/api/stitch/jobs/{id}/result[?preview=1]` | the panorama (or a 2048 px preview) |
+| DELETE | `/api/stitch/jobs/{id}` | |
+
+**No sign-in**, so the server caps it: `STITCH_MAX_JOBS` (6) open jobs, `STITCH_MAX_SHOTS` (60) photos of at most `STITCH_MAX_SHOT_MB` (4) MB, one stitch at a time, everything deleted after `STITCH_TTL_MINUTES` (30). Files live under `STITCH_DIR` (default `%TEMP%\zendri-360stitch`) in a `jobs` subfolder. `STITCH_ENABLED=0` turns it off.
+
+Stitching: SIFT matches between photos the sensors say overlap → robust least squares over all rotations and the focal length (weak priors keep unmatched photos where the sensors put them and the horizon level) → per-photo exposure gains → two-band blending into the panorama, in strips → gaps inpainted.
+
 ## 4. Desktop app
 
 ```powershell

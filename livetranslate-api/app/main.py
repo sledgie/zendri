@@ -14,7 +14,7 @@ from .config import settings
 import asyncio
 import logging
 
-from .routers import browser_sessions, models, system, translations, videos, ws
+from .routers import browser_sessions, classroom, models, stitch, system, translations, videos, ws
 from .speech import engine, speech_model_present
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
@@ -35,7 +35,8 @@ async def lifespan(_app: FastAPI):
 app = FastAPI(title="Live Translate API", version="0.2.0", lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=settings.allowed_origins,
+    # Classroom pages (omniq.digital) only call the classroom routes, which check their own ticket.
+    allow_origins=[*settings.allowed_origins, *settings.classroom_origins],
     allow_methods=["GET", "POST", "PATCH", "DELETE"],
     allow_headers=["Authorization", "Content-Type"],
     max_age=600,
@@ -50,5 +51,5 @@ async def validation_error(_req: Request, exc: RequestValidationError) -> JSONRe
     return JSONResponse(status_code=422, content={"detail": f"{where}: {msg}" if where else msg})
 
 
-for r in (system.router, browser_sessions.router, videos.router, translations.router, models.router, ws.router):
+for r in (system.router, browser_sessions.router, videos.router, translations.router, models.router, ws.router, classroom.router, stitch.router):
     app.include_router(r)

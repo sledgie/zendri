@@ -48,6 +48,8 @@ LANGS: dict[str, tuple[str, str]] = {
     "it": ("it", "ita_Latn"),
     "vi": ("vi", "vie_Latn"),
     "ru": ("ru", "rus_Cyrl"),
+    # Classroom only for now (the Live Translate app's language list doesn't offer it yet).
+    "ar": ("ar", "arb_Arab"),
 }
 WHISPER_TO_APP = {w: app for app, (w, _) in LANGS.items()}
 

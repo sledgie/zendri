@@ -45,6 +45,11 @@ class Settings:
     orphan_grace_seconds: int = field(default_factory=lambda: int(os.environ.get("LT_ORPHAN_GRACE_SECONDS", "60")))
     # Load the speech models when the server starts (LT_WARMUP=0 to load on first session instead).
     warmup: bool = field(default_factory=lambda: os.environ.get("LT_WARMUP", "1") != "0")
+    # Classroom mode (Lectera Classroom presenters, see app/classroom.py). Off unless the secret is set.
+    classroom_secret: str = field(default_factory=lambda: os.environ.get("LT_CLASSROOM_SECRET", ""))
+    classroom_origins: list[str] = field(
+        default_factory=lambda: _list("LT_CLASSROOM_ORIGINS", "https://omniq.digital,http://localhost:5173")
+    )
 
 
 settings = Settings()

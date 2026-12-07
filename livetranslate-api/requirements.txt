@@ -9,3 +9,6 @@ sentencepiece>=0.2
 huggingface_hub>=0.30
 # NVIDIA GPU: cuBLAS for CUDA 12 (CTranslate2 bundles cuDNN). Harmless without a GPU.
 nvidia-cublas-cu12; sys_platform == "win32" or sys_platform == "linux"
+# 360° photo stitching (/api/stitch, used by the /360stitch/ page)
+opencv-python-headless>=4.10
+numpy>=1.26

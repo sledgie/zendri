@@ -24,7 +24,8 @@ LANGUAGES: list[tuple[str, str, str]] = [
     ("ru", "Russian", "Русский"),
 ]
 CODES = {c for c, _, _ in LANGUAGES}
-assert CODES == set(LANGS), "languages.py and speech.LANGS must list the same codes"
+# speech.LANGS may hold more (classroom-only languages such as Arabic); the app's list must be served by it.
+assert CODES <= set(LANGS), "every language in languages.py must be in speech.LANGS"
 
 
 def speech_engine_installed() -> bool:
