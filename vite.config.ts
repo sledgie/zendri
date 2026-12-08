@@ -72,6 +72,11 @@ export default defineConfig({
         "360stitch": "360stitch/index.html",
         pdfedit: "pdfedit/index.html",
       },
+      output: {
+        // pdf.js's worker ships as .mjs, and some static hosts (nginx on zendri.space) serve .mjs as
+        // application/octet-stream, which browsers refuse to run as a module. Give it a .js name.
+        assetFileNames: (asset) => (asset.names?.[0] ?? asset.name ?? "").endsWith(".mjs") ? "assets/[name]-[hash].js" : "assets/[name]-[hash][extname]",
+      },
     },
   },
 });
