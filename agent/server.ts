@@ -442,6 +442,84 @@ async function uploadFile(c: Caller, req: IncomingMessage, url: URL) {
   }
 }
 
+/** "Contract.pdf" → "Contract (before edit 2026-12-08 14.05).pdf" (no ":" — Windows forbids it). */
+function beforeEditName(name: string, when = new Date()) {
+  const p = (n: number) => String(n).padStart(2, "0");
+  const stamp = `${when.getFullYear()}-${p(when.getMonth() + 1)}-${p(when.getDate())} ${p(when.getHours())}.${p(when.getMinutes())}`;
+  const dot = name.lastIndexOf(".");
+  const ext = dot > 0 ? name.slice(dot) : "";
+  const suffix = ` (before edit ${stamp})`;
+  const base = (dot > 0 ? name.slice(0, dot) : name).slice(0, 120 - suffix.length - ext.length);
+  return `${base}${suffix}${ext}`;
+}
+
+/**
+ * POST /files/:id/replace with the new contents as the body (the PDF editor's Save).
+ * The file keeps its id, name, place, shares and favourites. Its previous contents go to the
+ * Recycle Bin as "<name> (before edit <date>)", so a save can always be undone from there.
+ * Allowed for anyone who may edit the file (its owner, or a member it's shared with to edit).
+ */
+async function replaceFile(c: Caller, req: IncomingMessage, id: string) {
+  const declared = Number(req.headers["content-length"]);
+  if (!Number.isFinite(declared) || declared <= 0) throw new HttpError(411, "File size (Content-Length) is required");
+  const disk = await statfs(ROOT);
+  if (declared > disk.bavail * disk.bsize - RESERVE_BYTES) throw new HttpError(507, "Not enough space on the home drive");
+
+  const node = await nodePath(c, id, "file");
+  const dir = path.dirname(node.full);
+  const part = inside(dir, `.upload-${randomUUID()}.part`);
+  try {
+    await pipeline(req, createWriteStream(part, { flags: "wx" }));
+    const { size } = await stat(part);
+    if (size !== declared) throw new HttpError(400, "The upload was incomplete");
+
+    return await serialized(`folders:${c.family.id}`, async () => {
+      const row = await getRow(c, id);
+      const old = await stat(node.full).catch(() => null);
+      if (!old?.isFile()) throw new HttpError(404, "File not found on the home drive");
+
+      // Database first: RLS decides whether this user may edit the file.
+      const { data: updated, error } = await c.db.from("files").update({ size }).eq("id", id).select().maybeSingle();
+      if (error || !updated) throw new HttpError(403, "You can't edit this file. Save a copy instead.");
+      const undoSize = () => c.db.from("files").update({ size: old.size }).eq("id", id);
+
+      // The previous version, inserted straight into the Recycle Bin. Next to the file if this user
+      // may add files there, otherwise at the top of their own My Files (where a restore puts it).
+      const backup = { family_id: c.family.id, owner_id: c.user.id, name: beforeEditName(row.name), kind: row.kind, size: old.size, deleted_at: new Date().toISOString() };
+      let ins = await c.db.from("files").insert({ ...backup, parent_id: row.parent_id }).select("id").single();
+      if (ins.error?.code === "42501" && row.parent_id) ins = await c.db.from("files").insert({ ...backup, parent_id: null }).select("id").single();
+      if (ins.error) {
+        await undoSize();
+        throw new Error(`Couldn't keep the previous version: ${ins.error.message}`);
+      }
+      const backupId = ins.data.id as string;
+      const undoBackup = () => c.db.from("files").delete().eq("id", backupId);
+
+      const bin = await recyclePath(c, backupId);
+      await mkdir(path.dirname(bin), { recursive: true });
+      try {
+        await rename(node.full, bin);
+      } catch (e) {
+        await undoSize();
+        await undoBackup();
+        diskError(e, "save it");
+      }
+      try {
+        await rename(part, node.full);
+      } catch (e) {
+        await rename(bin, node.full).catch(() => {});
+        await undoSize();
+        await undoBackup();
+        diskError(e, "save it");
+      }
+      console.log(`Edited ${path.relative(ROOT, node.full)} (${old.size} -> ${size} bytes, by ${c.user.email})`);
+      return updated;
+    });
+  } finally {
+    await rm(part, { force: true }); // no-op once renamed into place
+  }
+}
+
 /**
  * Record a fully written `.part` file in Supabase and move it into place under a free name.
  * With `skipDuplicates`, a file with the same name and size already in the folder means
@@ -666,6 +744,11 @@ const server = createServer(async (req, res) => {
     if (req.method === "POST" && url.pathname === "/files") {
       const c = await caller(req);
       return send(res, 201, await uploadFile(c, req, url));
+    }
+    const replace = url.pathname.match(/^\/files\/([0-9a-f-]{36})\/replace$/);
+    if (req.method === "POST" && replace) {
+      const c = await caller(req);
+      return send(res, 200, await replaceFile(c, req, replace[1]));
     }
     if (req.method === "POST" && url.pathname === "/folders") {
       const c = await caller(req);

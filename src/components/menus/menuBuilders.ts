@@ -5,6 +5,7 @@ import {
   Copy,
   Download,
   ExternalLink,
+  FilePen,
   FolderInput,
   FolderPlus,
   Info,
@@ -55,6 +56,7 @@ export function itemEntries(app: A, ids: string[]): MenuEntry[] {
   const entries: MenuEntry[] = [];
   if (single) {
     entries.push({ label: single.kind === "folder" ? "Open folder" : "Open", icon: ExternalLink, shortcut: "Enter", onSelect: () => app.openItem(single.id) });
+    if (single.kind === "pdf") entries.push({ label: "Edit PDF", icon: FilePen, onSelect: () => app.openDialog({ type: "editPdf", id: single.id }) });
   }
   entries.push(
     { label: single ? (single.kind === "folder" ? "Share folder…" : "Share…") : "Share…", icon: Share2, onSelect: () => app.openDialog({ type: "share", id: files[0].id }), disabled: !single },

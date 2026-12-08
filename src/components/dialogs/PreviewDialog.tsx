@@ -1,4 +1,4 @@
-import { AlertCircle, Download, ExternalLink, Loader2, Share2, Star, X } from "lucide-react";
+import { AlertCircle, Download, ExternalLink, FilePen, Loader2, Share2, Star, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useApp } from "../../state/AppContext";
 import type { FileItem } from "../../types";
@@ -148,6 +148,7 @@ export function PreviewDialog({ id }: { id: string }) {
             </p>
           </div>
           <IconButton icon={Star} label="Favorite" active={file.starred} onClick={() => app.toggleStar(file.id)} />
+          {file.kind === "pdf" && <Button size="sm" icon={FilePen} onClick={() => app.openDialog({ type: "editPdf", id: file.id })}>Edit</Button>}
           <Button size="sm" icon={Share2} onClick={() => app.openDialog({ type: "share", id: file.id })}>Share</Button>
           <Button size="sm" variant="primary" icon={Download} disabled={!links} onClick={() => links && (window.location.href = links.downloadUrl)}>Download</Button>
           <IconButton icon={ExternalLink} label="Open in new tab" disabled={!links} onClick={() => links && window.open(links.url, "_blank", "noopener")} />

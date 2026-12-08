@@ -81,6 +81,33 @@ export function uploadFile(
   });
 }
 
+/**
+ * Write new contents over an existing file (the PDF editor's Save). The file keeps its id,
+ * name and shares; the previous contents go to the Recycle Bin. Resolves to the updated row.
+ */
+export function replaceFileContents(accessToken: string, fileId: string, contents: Blob, onProgress: (fraction: number) => void = () => {}): Promise<DbFile> {
+  return new Promise((resolve, reject) => {
+    if (!AGENT_URL) return reject(new Error("VITE_HOMEROOM_AGENT_URL is not set"));
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", `${AGENT_URL}/files/${fileId}/replace`);
+    xhr.setRequestHeader("Authorization", `Bearer ${accessToken}`);
+    xhr.setRequestHeader("Content-Type", "application/octet-stream");
+    xhr.upload.onprogress = (e) => e.lengthComputable && onProgress(e.loaded / e.total);
+    xhr.onload = () => {
+      let body: { error?: string } = {};
+      try {
+        body = JSON.parse(xhr.responseText);
+      } catch {
+        /* not JSON */
+      }
+      if (xhr.status >= 200 && xhr.status < 300) resolve(body as DbFile);
+      else reject(new Error(body.error ?? `Saving failed (${xhr.status})`));
+    };
+    xhr.onerror = () => reject(new Error("Couldn't reach the home drive"));
+    xhr.send(contents);
+  });
+}
+
 export interface FileLinks {
   /** absolute URL to show the file inline (img/video/iframe src) */
   url: string;

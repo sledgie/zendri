@@ -1,3 +1,4 @@
+import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
 import tailwindcss from "@tailwindcss/vite";
@@ -23,12 +24,33 @@ const phoneviewerRedirect: Plugin = {
   configurePreviewServer: (server) => void server.middlewares.use(addSlash),
 };
 
+// The PDF editor's pdf.js needs its font, character-map and decoder files next to the app:
+// served from node_modules in dev and copied into the build as /pdfjs/.
+const PDFJS_DIRS = ["cmaps", "standard_fonts", "wasm"];
+const pdfjsAssets: Plugin = {
+  name: "pdfjs-assets",
+  configureServer(server) {
+    server.middlewares.use("/pdfjs", (req, res, next) => {
+      const rel = decodeURIComponent((req.url ?? "").split("?")[0]).replace(/^\/+/, "");
+      const file = path.resolve(__dirname, "node_modules/pdfjs-dist", rel);
+      const inside = PDFJS_DIRS.some((d) => file.startsWith(path.resolve(__dirname, "node_modules/pdfjs-dist", d) + path.sep));
+      if (!inside || !fs.existsSync(file) || !fs.statSync(file).isFile()) return next();
+      if (file.endsWith(".wasm")) res.setHeader("Content-Type", "application/wasm");
+      fs.createReadStream(file).pipe(res);
+    });
+  },
+  writeBundle(options) {
+    const out = options.dir ?? path.resolve(__dirname, "dist");
+    for (const d of PDFJS_DIRS) fs.cpSync(path.resolve(__dirname, "node_modules/pdfjs-dist", d), path.join(out, "pdfjs", d), { recursive: true });
+  },
+};
+
 // https://vite.dev/config/
 export default defineConfig({
   // Relative base so the build works when served from a subpath
   // (GitHub Pages serves this repo at https://sledgie.github.io/zendri/).
   base: "./",
-  plugins: [phoneviewerRedirect, react(), tailwindcss()],
+  plugins: [phoneviewerRedirect, pdfjsAssets, react(), tailwindcss()],
   resolve: {
     alias: {
       "@": path.resolve(__dirname, "src"),

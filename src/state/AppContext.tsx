@@ -36,6 +36,7 @@ export type DialogState =
   | { type: "upload"; initial?: File[] }
   | { type: "googleImport" }
   | { type: "preview"; id: string }
+  | { type: "editPdf"; id: string }
   | {
       type: "confirm";
       title: string;

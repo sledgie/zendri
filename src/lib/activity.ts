@@ -5,6 +5,7 @@ export type ActivityAction =
   | "file_renamed"
   | "file_trashed"
   | "file_restored"
+  | "file_edited"
   | "family_created"
   | "family_renamed"
   | "member_removed";
@@ -44,6 +45,8 @@ export function activityVerb(a: ActivityEntry): string {
       return "deleted";
     case "file_restored":
       return "restored";
+    case "file_edited":
+      return "edited";
     case "family_created":
       return "created the family";
     case "family_renamed":
