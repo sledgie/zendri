@@ -10,7 +10,7 @@ const __dirname = path.dirname(__filename);
 
 // Dev/preview servers: send "/phoneviewer" and "/app" to their folders (static hosts do this themselves).
 const addSlash: Connect.NextHandleFunction = (req, res, next) => {
-  for (const dir of ["/phoneviewer", "/app", "/livetranslate", "/360stitch"]) {
+  for (const dir of ["/phoneviewer", "/app", "/livetranslate", "/360stitch", "/pdfedit"]) {
     if (req.url === dir || req.url?.startsWith(`${dir}?`)) {
       res.writeHead(301, { Location: req.url.replace(dir, `${dir}/`) }).end();
       return;
@@ -59,7 +59,7 @@ export default defineConfig({
   build: {
     // Audio worklets must load from a real file: the desktop CSP (script-src 'self') blocks data: URLs.
     assetsInlineLimit: (file: string) => (file.endsWith(".js") ? false : undefined),
-    // Separate pages: the landing page at "/", the Zendri Space app at "/app/", the device viewer at "/phoneviewer/", Live Translate at "/livetranslate/" and the 360° photo stitcher at "/360stitch/".
+    // Separate pages: the landing page at "/", the Zendri Space app at "/app/", the device viewer at "/phoneviewer/", Live Translate at "/livetranslate/", the 360° photo stitcher at "/360stitch/" and the standalone PDF editor at "/pdfedit/".
     // The paths stay relative on purpose. Hosts like Dokploy/Nixpacks build in a folder named
     // "/app", and Vite then reads an absolute "/app/index.html" as "<root>/app/index.html"
     // (our app page), so the landing page was never built. Relative entries can't be misread.
@@ -70,6 +70,7 @@ export default defineConfig({
         phoneviewer: "phoneviewer/index.html",
         livetranslate: "livetranslate/index.html",
         "360stitch": "360stitch/index.html",
+        pdfedit: "pdfedit/index.html",
       },
     },
   },

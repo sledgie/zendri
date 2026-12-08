@@ -34,16 +34,11 @@ import {
   ZoomOut,
   type LucideIcon,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useApp } from "../state/AppContext";
-import { getFileLinks, replaceFileContents, uploadFile } from "../lib/agent";
-import { supabase } from "../lib/supabase";
-import { toFileItem } from "../lib/files";
-import type { FileItem } from "../types";
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType } from "react";
 import { cn } from "../utils/cn";
 import { errorMessage } from "../utils/errorMessage";
 import { bake, extractPages } from "./bake";
-import { ConfirmDialog, PasswordDialog, SignatureDialog, SpacePicker, SplitDialog, type SplitPlan } from "./Dialogs";
+import { ConfirmDialog, PasswordDialog, SignatureDialog, SplitDialog, type SplitPlan } from "./Dialogs";
 import { uid, viewSize } from "./geometry";
 import { useHistory } from "./history";
 import { loadImage, rasterizeText, removeWhiteBackground } from "./images";
@@ -58,7 +53,7 @@ import "./pdf-editor.css";
 type Status = { kind: "loading"; message: string } | { kind: "error"; message: string } | { kind: "ready" };
 type Modal =
   | { kind: "password"; name: string; wrong: boolean; resolve: (pw: string | null) => void }
-  | { kind: "space"; purpose: "pages" | "image" | "watermark" }
+  | { kind: "space"; purpose: PickPurpose }
   | { kind: "signature" }
   | { kind: "split"; range?: string }
   | { kind: "discard" }
@@ -66,17 +61,28 @@ type Modal =
 
 const EMPTY_DOC: DocState = { pages: [], objects: [], watermark: DEFAULT_WATERMARK, headerFooter: DEFAULT_HEADER_FOOTER, security: DEFAULT_SECURITY, form: {}, flattenForm: false };
 
-async function token() {
-  const { data } = await supabase.auth.getSession();
-  if (!data.session) throw new Error("You're signed out. Please sign in again.");
-  return data.session.access_token;
+export type PickPurpose = "pages" | "image" | "watermark";
+type Progress = (fraction: number) => void;
+
+/** Saving into Zendri Space and picking files from it. Left out on the standalone /pdfedit/ page. */
+export interface SpaceHost {
+  /** Replaces the opened file; the version before goes to the Recycle Bin. */
+  replace(bytes: Uint8Array, progress: Progress): Promise<void>;
+  /** Saves a new file next to the opened one; returns the name it got. */
+  saveCopy(bytes: Uint8Array, name: string, progress: Progress): Promise<string>;
+  /** Saves new files next to the opened one; returns their names. */
+  saveFiles(files: { name: string; bytes: Uint8Array }[], progress: Progress): Promise<string[]>;
+  /** A dialog for choosing files in Zendri Space. */
+  Picker: ComponentType<{ purpose: PickPurpose; onPick: (files: { name: string; load: () => Promise<Blob> }[]) => void; onCancel: () => void }>;
 }
 
-async function fetchSpaceFile(id: string): Promise<Blob> {
-  const { url } = await getFileLinks(await token(), id);
-  const res = await fetch(url);
-  if (!res.ok) throw new Error("Couldn't read the file from the home PC. Is it switched on?");
-  return res.blob();
+/** Where the editor's PDF comes from and goes to. */
+export interface EditorHost {
+  fileName: string;
+  load(): Promise<Uint8Array>;
+  close(): void;
+  toast(message: string, kind?: "success" | "info" | "error"): void;
+  space?: SpaceHost;
 }
 
 function downloadBlob(bytes: Uint8Array, name: string) {
@@ -95,10 +101,8 @@ const A4: [number, number] = [595.28, 841.89];
 /** pdf.js gives the form's fields as a Map in some versions and a plain object in others. */
 const fieldCount = (f: unknown) => (!f ? 0 : f instanceof Map ? f.size : Object.keys(f as object).length);
 
-export default function PdfEditor({ id }: { id: string }) {
-  const app = useApp();
-  const [file] = useState<FileItem | undefined>(() => app.getFile(id));
-  const fileName = file?.name ?? "document.pdf";
+export function PdfEditor({ host }: { host: EditorHost }) {
+  const { fileName, space } = host;
 
   const [status, setStatus] = useState<Status>({ kind: "loading", message: "Opening the PDF…" });
   const history = useHistory<DocState>(EMPTY_DOC);
@@ -128,7 +132,7 @@ export default function PdfEditor({ id }: { id: string }) {
   const visibility = useRef(new Map<string, number>());
 
   const dirty = doc !== saved.current;
-  const toast = app.toast;
+  const toast = host.toast;
 
   // ───────── opening files ─────────
 
@@ -168,15 +172,14 @@ export default function PdfEditor({ id }: { id: string }) {
   useEffect(() => {
     let live = true;
     (async () => {
-      if (!file) throw new Error("This file isn't available any more.");
-      const bytes = new Uint8Array(await (await fetchSpaceFile(file.id)).arrayBuffer());
+      const bytes = await host.load();
       if (!live) return;
-      const opened = await openWithPassword(bytes, file.name);
+      const opened = await openWithPassword(bytes, fileName);
       if (!live) return;
-      if (!opened) return app.closeDialog();
+      if (!opened) return host.close();
       const { pdf, password } = opened;
       pdfs.current.set(0, pdf);
-      setSources([{ id: 0, name: file.name, bytes, password }]);
+      setSources([{ id: 0, name: fileName, bytes, password }]);
       const pages = await pagesOf(pdf, 0);
       const perms = await pdf.getPermissions().catch(() => null);
       const fields = await pdf.getFieldObjects().catch(() => null);
@@ -337,11 +340,15 @@ export default function PdfEditor({ id }: { id: string }) {
     setMenu({ items, x: Math.min(b.left, window.innerWidth - 240), y: b.bottom + 4 });
   };
 
-  const imageMenu = (anchor: HTMLElement, purpose: "image" | "watermark") =>
+  const imageMenu = (anchor: HTMLElement, purpose: "image" | "watermark") => {
+    const fromDevice = () => pickDeviceFiles("image/*", false, ([f]) => run("Adding the picture…", () => (purpose === "image" ? placeImage(f) : setWatermarkImage(f))));
+    // Without Zendri Space there's only one place to get a picture from: skip the menu.
+    if (!space) return fromDevice();
     openMenu(anchor, [
-      { label: "From this device…", icon: HardDrive, run: () => pickDeviceFiles("image/*", false, ([f]) => run("Adding the picture…", () => (purpose === "image" ? placeImage(f) : setWatermarkImage(f)))) },
+      { label: "From this device…", icon: HardDrive, run: fromDevice },
       { label: "From Zendri Space…", icon: CloudUpload, run: () => setModal({ kind: "space", purpose }) },
     ]);
+  };
 
   const addPagesMenu = (after: number, anchor: HTMLElement) =>
     openMenu(anchor, [
@@ -356,13 +363,13 @@ export default function PdfEditor({ id }: { id: string }) {
           }),
       },
       { label: "PDFs or pictures from this device…", icon: HardDrive, run: () => pickDeviceFiles("application/pdf,.pdf,image/*", true, (fs) => run("Adding pages…", () => addPages(fs.map((f) => ({ name: f.name, blob: f })), after))) },
-      { label: "From Zendri Space…", icon: CloudUpload, run: () => setModal({ kind: "space", purpose: "pages" }) },
+      ...(space ? [{ label: "From Zendri Space…", icon: CloudUpload, run: () => setModal({ kind: "space", purpose: "pages" }) }] : []),
     ]);
 
-  const onSpacePicked = (files: FileItem[], purpose: "pages" | "image" | "watermark") => {
+  const onSpacePicked = (files: { name: string; load: () => Promise<Blob> }[], purpose: PickPurpose) => {
     setModal(null);
     run(purpose === "pages" ? "Adding pages…" : "Adding the picture…", async () => {
-      const blobs = await Promise.all(files.map(async (f) => ({ name: f.name, blob: await fetchSpaceFile(f.id) })));
+      const blobs = await Promise.all(files.map(async (f) => ({ name: f.name, blob: await f.load() })));
       if (purpose === "pages") await addPages(blobs, pageIndex(currentPage));
       else if (purpose === "image") await placeImage(blobs[0].blob);
       else await setWatermarkImage(blobs[0].blob);
@@ -396,36 +403,39 @@ export default function PdfEditor({ id }: { id: string }) {
   const render = (encrypt = true) => bake(doc, sources, { fileName, rasterizeText, encrypt });
 
   const save = () => {
-    if (!file || !checkReady()) return;
+    if (!space) return download();
+    if (!checkReady()) return;
     const state = doc;
     run("Saving…", async () => {
       const bytes = await render();
       setBusy({ label: "Saving…", progress: 0 });
-      const row = await replaceFileContents(await token(), file.id, new Blob([bytes as BlobPart], { type: "application/pdf" }), (p) => setBusy({ label: "Saving…", progress: p }));
-      const before = app.getFile(file.id);
-      app.syncFiles({ upsert: [{ ...(before ?? toFileItem(row)), size: row.size, modified: row.updated_at }] });
+      await space.replace(bytes, (p) => setBusy({ label: "Saving…", progress: p }));
       saved.current = state;
       history.seal();
       toast("Saved. The version before your changes is in the Recycle Bin.");
-      app.refreshFiles().catch(() => {});
     });
   };
 
   const saveCopy = () => {
-    if (!file || !checkReady()) return;
+    if (!space) return download();
+    if (!checkReady()) return;
+    const state = doc;
     run("Saving a copy…", async () => {
       const bytes = await render();
-      const name = `${baseName(fileName)} (edited).pdf`;
-      const row = await uploadFile(await token(), new File([bytes as BlobPart], name, { type: "application/pdf" }), file.parentId, (p) => setBusy({ label: "Saving a copy…", progress: p }));
-      app.addFiles([toFileItem(row)]);
-      saved.current = doc;
-      toast(`Saved as "${row.name}"`);
+      const name = await space.saveCopy(bytes, `${baseName(fileName)} (edited).pdf`, (p) => setBusy({ label: "Saving a copy…", progress: p }));
+      saved.current = state;
+      toast(`Saved as "${name}"`);
     });
   };
 
   const download = () => {
     if (!checkReady()) return;
-    run("Preparing the download…", async () => downloadBlob(await render(), fileName));
+    const state = doc;
+    run("Preparing the download…", async () => {
+      downloadBlob(await render(), fileName);
+      // On the standalone page the download is the save.
+      if (!space) (saved.current = state), history.seal();
+    });
   };
 
   const split = (plan: SplitPlan) => {
@@ -433,19 +443,16 @@ export default function PdfEditor({ id }: { id: string }) {
     if (!checkReady()) return;
     run("Making the new files…", async () => {
       const parts = await extractPages(await render(false), plan.groups, doc.security, sources[0]?.password);
-      if (plan.to === "download") return parts.forEach((b, i) => downloadBlob(b, plan.names[i]));
-      const t = await token();
-      const rows = [];
-      for (const [i, b] of parts.entries()) {
-        setBusy({ label: `Saving file ${i + 1} of ${parts.length}…`, progress: i / parts.length });
-        rows.push(await uploadFile(t, new File([b as BlobPart], plan.names[i], { type: "application/pdf" }), file?.parentId ?? null, () => {}));
-      }
-      app.addFiles(rows.map(toFileItem));
-      toast(rows.length === 1 ? `Saved "${rows[0].name}"` : `Saved ${rows.length} files`);
+      if (plan.to === "download" || !space) return parts.forEach((b, i) => downloadBlob(b, plan.names[i]));
+      const names = await space.saveFiles(
+        parts.map((bytes, i) => ({ name: plan.names[i], bytes })),
+        (p) => setBusy({ label: "Saving the new files…", progress: p }),
+      );
+      toast(names.length === 1 ? `Saved "${names[0]}"` : `Saved ${names.length} files`);
     });
   };
 
-  const close = () => (dirty ? setModal({ kind: "discard" }) : app.closeDialog());
+  const close = () => (dirty ? setModal({ kind: "discard" }) : host.close());
 
   // ───────── keyboard ─────────
   const keys = useRef<(e: KeyboardEvent) => void>(() => {});
@@ -570,7 +577,7 @@ export default function PdfEditor({ id }: { id: string }) {
             <FileText size={18} className="hidden shrink-0 text-danger sm:block" />
             <div className="min-w-0">
               <div className="truncate text-[14px] font-semibold">{fileName}</div>
-              <div className="text-[11.5px] text-ink-3">{status.kind !== "ready" ? "PDF editor" : dirty ? "Unsaved changes" : "All changes saved"}</div>
+              <div className="text-[11.5px] text-ink-3">{status.kind !== "ready" ? "PDF editor" : !dirty ? (space ? "All changes saved" : "No changes since the last download") : space ? "Unsaved changes" : "Changes not downloaded yet"}</div>
             </div>
           </div>
           <div className="flex-1" />
@@ -594,7 +601,7 @@ export default function PdfEditor({ id }: { id: string }) {
               </button>
               <div className="flex">
                 <button className="focus-ring flex h-9 items-center gap-1.5 rounded-l-lg bg-brand pr-3 pl-3.5 text-[13.5px] font-medium text-white hover:bg-brand-strong disabled:opacity-50" onClick={save} disabled={!!busy}>
-                  <Save size={15} /> Save
+                  {space ? <Save size={15} /> : <Download size={15} />} {space ? "Save" : "Download"}
                 </button>
                 <button
                   className="focus-ring flex h-9 items-center rounded-r-lg border-l border-white/25 bg-brand px-2 text-white hover:bg-brand-strong disabled:opacity-50"
@@ -602,8 +609,12 @@ export default function PdfEditor({ id }: { id: string }) {
                   disabled={!!busy}
                   onClick={(e) =>
                     openMenu(e.currentTarget, [
-                      { label: "Save (replace the file)", icon: Save, run: save },
-                      { label: "Save as a copy", icon: Copy, run: saveCopy },
+                      ...(space
+                        ? [
+                            { label: "Save (replace the file)", icon: Save, run: save },
+                            { label: "Save as a copy", icon: Copy, run: saveCopy },
+                          ]
+                        : []),
                       { label: "Download", icon: Download, run: download },
                       { label: "Split or extract pages…", icon: Scissors, run: () => setModal({ kind: "split" }) },
                     ])
@@ -649,7 +660,7 @@ export default function PdfEditor({ id }: { id: string }) {
             {status.kind === "error" && (
               <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
                 <p className="max-w-sm text-[14px] text-ink">{status.message}</p>
-                <button className="pdfe-chip" onClick={() => app.closeDialog()}>
+                <button className="pdfe-chip" onClick={() => host.close()}>
                   Close
                 </button>
               </div>
@@ -735,20 +746,11 @@ export default function PdfEditor({ id }: { id: string }) {
       </div>
 
       {modal?.kind === "password" && <PasswordDialog fileName={modal.name} wrong={modal.wrong} onSubmit={(pw) => modal.resolve(pw)} onCancel={() => modal.resolve(null)} />}
-      {modal?.kind === "space" && (
-        <SpacePicker
-          title={modal.purpose === "pages" ? "Add pages from Zendri Space" : "Choose a picture"}
-          kinds={modal.purpose === "pages" ? ["pdf", "image"] : ["image"]}
-          multiple={modal.purpose === "pages"}
-          excludeId={modal.purpose === "pages" ? undefined : file?.id}
-          onPick={(fs) => onSpacePicked(fs, modal.purpose)}
-          onCancel={() => setModal(null)}
-        />
-      )}
+      {modal?.kind === "space" && space && <space.Picker purpose={modal.purpose} onPick={(fs) => onSpacePicked(fs, modal.purpose)} onCancel={() => setModal(null)} />}
       {modal?.kind === "signature" && <SignatureDialog saved={signatures} onUse={useSignature} onCancel={() => setModal(null)} />}
-      {modal?.kind === "split" && <SplitDialog count={doc.pages.length} baseName={baseName(fileName)} initialRange={modal.range} onRun={split} onCancel={() => setModal(null)} />}
+      {modal?.kind === "split" && <SplitDialog count={doc.pages.length} baseName={baseName(fileName)} initialRange={modal.range} canSaveToSpace={!!space} onRun={split} onCancel={() => setModal(null)} />}
       {modal?.kind === "discard" && (
-        <ConfirmDialog title="Close without saving?" message="Your changes to this PDF haven't been saved and will be lost." confirmLabel="Close without saving" danger onConfirm={() => app.closeDialog()} onCancel={() => setModal(null)} />
+        <ConfirmDialog title="Close without saving?" message="Your changes to this PDF haven't been saved and will be lost." confirmLabel="Close without saving" danger onConfirm={() => host.close()} onCancel={() => setModal(null)} />
       )}
     </EditorContext.Provider>
   );

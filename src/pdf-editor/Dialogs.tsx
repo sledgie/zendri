@@ -1,11 +1,8 @@
-import { Eraser, FileText, Image as ImageIcon, KeyRound, PenLine, Scissors, Search, Signature, Type, Upload } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Eraser, KeyRound, PenLine, Scissors, Signature, Type, Upload } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { Modal } from "../components/shared/Modal";
 import { Button } from "../components/shared/Button";
-import { useApp } from "../state/AppContext";
-import type { FileItem } from "../types";
 import { cn } from "../utils/cn";
-import { formatBytes } from "../utils/format";
 import { parseRange, splitEvery, uid } from "./geometry";
 import { loadImage, removeWhiteBackground, trimmedPng, type LoadedImage } from "./images";
 import { inputCls, Row } from "./Inspector";
@@ -59,64 +56,6 @@ export function ConfirmDialog({ title, message, confirmLabel, danger, onConfirm,
       }
     >
       <p className="text-[13.5px] leading-relaxed text-ink-2">{message}</p>
-    </Modal>
-  );
-}
-
-// ───────────────────────── pick files from Zendri Space ─────────────────────────
-
-export function SpacePicker({ kinds, multiple, title, onPick, onCancel, excludeId }: { kinds: FileItem["kind"][]; multiple: boolean; title: string; onPick: (files: FileItem[]) => void; onCancel: () => void; excludeId?: string }) {
-  const app = useApp();
-  const [q, setQ] = useState("");
-  const [chosen, setChosen] = useState<string[]>([]);
-  const list = useMemo(
-    () =>
-      app.files
-        .filter((f) => kinds.includes(f.kind) && f.id !== excludeId && f.name.toLowerCase().includes(q.trim().toLowerCase()))
-        .sort((a, b) => b.modified.localeCompare(a.modified))
-        .slice(0, 300),
-    [app.files, kinds, q, excludeId],
-  );
-  const folder = (f: FileItem) => (f.parentId ? (app.getFile(f.parentId)?.name ?? "") : "Zendri Space");
-  const toggle = (id: string) => setChosen((c) => (multiple ? (c.includes(id) ? c.filter((x) => x !== id) : [...c, id]) : [id]));
-  return (
-    <Modal
-      title={title}
-      icon={Search}
-      onClose={onCancel}
-      width={520}
-      footer={
-        <>
-          <span className="mr-auto text-[12.5px] text-ink-3">{chosen.length ? `${chosen.length} selected` : ""}</span>
-          <Button onClick={onCancel}>Cancel</Button>
-          <Button variant="primary" disabled={!chosen.length} onClick={() => onPick(chosen.map((id) => app.getFile(id)!).filter(Boolean))}>
-            Add
-          </Button>
-        </>
-      }
-    >
-      <input autoFocus className={cn(inputCls, "mb-3")} placeholder="Search by name" value={q} onChange={(e) => setQ(e.target.value)} />
-      {!list.length && <p className="py-8 text-center text-[13px] text-ink-3">No {kinds.includes("pdf") && kinds.includes("image") ? "PDFs or pictures" : kinds.includes("pdf") ? "PDFs" : "pictures"} found.</p>}
-      <ul className="space-y-0.5">
-        {list.map((f) => (
-          <li key={f.id}>
-            <button
-              onClick={() => toggle(f.id)}
-              onDoubleClick={() => !multiple && onPick([f])}
-              aria-pressed={chosen.includes(f.id)}
-              className={cn("focus-ring flex w-full items-center gap-3 rounded-lg px-2.5 py-2 text-left hover:bg-subtle", chosen.includes(f.id) && "bg-brand-soft hover:bg-brand-soft")}
-            >
-              {f.kind === "pdf" ? <FileText size={18} className="shrink-0 text-danger" /> : <ImageIcon size={18} className="shrink-0 text-brand" />}
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-[13px] text-ink">{f.name}</span>
-                <span className="block truncate text-[11.5px] text-ink-3">
-                  {folder(f)} · {formatBytes(f.size)}
-                </span>
-              </span>
-            </button>
-          </li>
-        ))}
-      </ul>
     </Modal>
   );
 }
@@ -386,11 +325,11 @@ export interface SplitPlan {
   to: "space" | "download";
 }
 
-export function SplitDialog({ count, baseName, initialRange, onRun, onCancel }: { count: number; baseName: string; initialRange?: string; onRun: (plan: SplitPlan) => void; onCancel: () => void }) {
+export function SplitDialog({ count, baseName, initialRange, canSaveToSpace, onRun, onCancel }: { count: number; baseName: string; initialRange?: string; canSaveToSpace: boolean; onRun: (plan: SplitPlan) => void; onCancel: () => void }) {
   const [mode, setMode] = useState<"extract" | "every" | "single">("extract");
   const [range, setRange] = useState(initialRange ?? "");
   const [every, setEvery] = useState(2);
-  const [to, setTo] = useState<"space" | "download">("space");
+  const [to, setTo] = useState<"space" | "download">(canSaveToSpace ? "space" : "download");
   let plan: SplitPlan | null = null;
   let error: string | null = null;
   try {
@@ -447,6 +386,7 @@ export function SplitDialog({ count, baseName, initialRange, onRun, onCancel }: 
             <input type="number" min={1} max={count} className={inputCls} value={every} onChange={(e) => setEvery(Math.max(1, Number(e.target.value) || 1))} />
           </Row>
         )}
+        {canSaveToSpace && (
         <div className="space-y-2 border-t border-line pt-3">
           <label className="flex cursor-pointer items-center gap-2.5 text-[13.5px] text-ink">
             <input type="radio" name="pdfe-split-to" className="accent-[var(--color-brand)]" checked={to === "space"} onChange={() => setTo("space")} />
@@ -457,6 +397,7 @@ export function SplitDialog({ count, baseName, initialRange, onRun, onCancel }: 
             Download to this device
           </label>
         </div>
+        )}
       </div>
     </Modal>
   );

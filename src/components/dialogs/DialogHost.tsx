@@ -10,7 +10,7 @@ import { GoogleImportDialog } from "./GoogleImportDialog";
 import { PreviewDialog } from "./PreviewDialog";
 
 // The PDF editor (and its PDF libraries) only loads when someone edits a PDF.
-const PdfEditor = lazy(() => import("../../pdf-editor/PdfEditor"));
+const PdfEditor = lazy(() => import("../../pdf-editor/SpaceEditor"));
 
 /** If the editor fails to load (e.g. an old tab after an update) or crashes, show that instead of a blank app. */
 class EditorBoundary extends Component<{ onClose: () => void; children: ReactNode }, { failed: boolean }> {

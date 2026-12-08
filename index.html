@@ -11,11 +11,11 @@
     <meta property="og:description" content="A private family cloud that keeps your family's photos and files on your own home computer." />
     <meta name="color-scheme" content="light" />
     <script>
-      // Hosts that send unknown paths to this page would show it at /app, /phoneviewer, /livetranslate, /360stitch,
+      // Hosts that send unknown paths to this page would show it at /app, /phoneviewer, /livetranslate, /360stitch, /pdfedit,
       // /terms or /privacy; forward to the right page instead.
       (function () {
         var p = location.pathname;
-        if (/\/(app|phoneviewer|livetranslate|360stitch)\/?$/.test(p)) location.replace(p.replace(/\/?$/, "/index.html") + location.search + location.hash);
+        if (/\/(app|phoneviewer|livetranslate|360stitch|pdfedit)\/?$/.test(p)) location.replace(p.replace(/\/?$/, "/index.html") + location.search + location.hash);
         else if (/\/(terms|privacy)\/?$/.test(p)) location.replace(p.replace(/\/?$/, ".html") + location.hash);
       })();
     </script>
